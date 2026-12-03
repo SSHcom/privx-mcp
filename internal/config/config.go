@@ -177,4 +177,10 @@ type OAuthConfig struct {
 	// (e.g. Azure Entra ID).
 	DCRStubClientID     string // client_id returned to DCR callers
 	DCRStubClientSecret string // client_secret returned to DCR callers (optional)
+
+	// Opaque access tokens. When both are set, bearer tokens that are not
+	// JWTs are verified at the provider's discovered introspection_endpoint
+	// with these client credentials. JWTs still use JWKS.
+	IntrospectionClientID     string
+	IntrospectionClientSecret string
 }

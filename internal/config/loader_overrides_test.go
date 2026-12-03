@@ -21,6 +21,8 @@ func TestApplyOAuthEnvOverrides(t *testing.T) {
 	t.Setenv("OAUTH_AUDIENCE", "api://mcp-audience")
 	t.Setenv("OAUTH_DCR_STUB_CLIENT_ID", "dcr-client-id")
 	t.Setenv("OAUTH_DCR_STUB_CLIENT_SECRET", "dcr-client-secret")
+	t.Setenv("OAUTH_INTROSPECTION_CLIENT_ID", " intro-client ")
+	t.Setenv("OAUTH_INTROSPECTION_CLIENT_SECRET", "intro-secret")
 
 	cfg := &Config{}
 	if err := applyEnvOverrides(cfg); err != nil {
@@ -68,6 +70,12 @@ func TestApplyOAuthEnvOverrides(t *testing.T) {
 	}
 	if cfg.OAuth.DCRStubClientSecret != "dcr-client-secret" {
 		t.Fatalf("dcr client secret mismatch: %q", cfg.OAuth.DCRStubClientSecret)
+	}
+	if cfg.OAuth.IntrospectionClientID != "intro-client" {
+		t.Fatalf("introspection client id mismatch: %q", cfg.OAuth.IntrospectionClientID)
+	}
+	if cfg.OAuth.IntrospectionClientSecret != "intro-secret" {
+		t.Fatalf("introspection client secret mismatch: %q", cfg.OAuth.IntrospectionClientSecret)
 	}
 }
 

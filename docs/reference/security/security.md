@@ -41,6 +41,10 @@ The `m2m` service secrets and the `m2m-jwt` API key need more care than OAuth ac
 - **They bypass MFA.** A credential mapped to a human admin is an admin password with no MFA and no expiry.
 - **The audit shows only the username.** PrivX audit does not show which credential was used. Mapping several `m2m` secrets to one username is useful for overlapping rotation, but callers sharing a username cannot be told apart in the audit.
 
+### Opaque access tokens
+
+With [token introspection](../oidc/OIDC.md#opaque-access-tokens), an active result is cached for up to 60 seconds, so a token revoked at the IdP can keep working for that long.
+
 ## Permissions and trust
 
 Every tool call runs as the authenticated PrivX user. Granting a permission here grants that person those changes, with a language model in the loop that can be talked into making them. If you would not trust someone with a permission directly, do not grant it here.

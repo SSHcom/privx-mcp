@@ -234,6 +234,14 @@ func applyEnvOverrides(cfg *Config) error {
 		cfg.OAuth.DCRStubClientSecret = v
 	}
 
+	if v := os.Getenv("OAUTH_INTROSPECTION_CLIENT_ID"); v != "" {
+		cfg.OAuth.IntrospectionClientID = strings.TrimSpace(v)
+	}
+
+	if v := os.Getenv("OAUTH_INTROSPECTION_CLIENT_SECRET"); v != "" {
+		cfg.OAuth.IntrospectionClientSecret = v
+	}
+
 	if err := parseDurationIfSet(
 		"oauth.jwks_cache_ttl",
 		os.Getenv("OAUTH_JWKS_CACHE_TTL"),

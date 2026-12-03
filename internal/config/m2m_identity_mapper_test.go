@@ -106,6 +106,8 @@ func TestLoadConfig_M2MIdentityMapper(t *testing.T) {
 		{"scopes", "scopes = [\"openid\"]\n", "oauth.scopes"},
 		{"dcr id", "dcr_stub_client_id = \"id\"\n", "oauth.dcr_stub_client_id"},
 		{"dcr secret", "dcr_stub_client_secret = \"secret\"\n", "oauth.dcr_stub_client_secret"},
+		{"introspection id", "introspection_client_id = \"id\"\n", "oauth.introspection_client_id"},
+		{"introspection secret", "introspection_client_secret = \"secret\"\n", "oauth.introspection_client_secret"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			err := loadM2MErr(t, keyFile, "https://mcp.example.com", "svc-ci "+secret, "[oauth]\n"+tc.block)
@@ -137,6 +139,44 @@ audience = "test-client"
 		err := loadTOML(t, content)
 		if err == nil || !strings.Contains(err.Error(), "m2m_identity_mapper must be empty") {
 			t.Fatalf("oauth secrets: %v", err)
+		}
+	})
+}
+
+func TestLoadConfig_IntrospectionClientPair(t *testing.T) {
+	keyFile := writeKeyFile(t)
+	base := `
+[server]
+public_url = "http://localhost:8181"
+
+[privx_auth]
+privx_base_url = "https://privx.example.com"
+rsa_key_file = "` + keyFile + `"
+rsa_key_id = "key-1"
+
+[permissions]
+source_type = "AD"
+
+[oauth]
+issuer_url = "https://idp.example.com"
+audience = "test-client"
+`
+
+	for _, tc := range []struct{ name, block string }{
+		{"id only", "introspection_client_id = \"id\"\n"},
+		{"secret only", "introspection_client_secret = \"secret\"\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := loadTOML(t, base+tc.block)
+			if err == nil || !strings.Contains(err.Error(), "must be set together") {
+				t.Fatalf("%s: %v", tc.name, err)
+			}
+		})
+	}
+
+	t.Run("both", func(t *testing.T) {
+		if err := loadTOML(t, base+"introspection_client_id = \"id\"\nintrospection_client_secret = \"secret\"\n"); err != nil {
+			t.Fatalf("both set: %v", err)
 		}
 	})
 }

@@ -79,6 +79,9 @@ type tomlConfig struct {
 
 		DCRStubClientID     string `toml:"dcr_stub_client_id"`
 		DCRStubClientSecret string `toml:"dcr_stub_client_secret"`
+
+		IntrospectionClientID     string `toml:"introspection_client_id"`
+		IntrospectionClientSecret string `toml:"introspection_client_secret"`
 	} `toml:"oauth"`
 }
 
@@ -191,6 +194,9 @@ func tomlToConfig(tc *tomlConfig) (*Config, error) {
 			IdentityMappingRule: strings.TrimSpace(tc.OAuth.IdentityMappingRule),
 			DCRStubClientID:     tc.OAuth.DCRStubClientID,
 			DCRStubClientSecret: tc.OAuth.DCRStubClientSecret,
+
+			IntrospectionClientID:     strings.TrimSpace(tc.OAuth.IntrospectionClientID),
+			IntrospectionClientSecret: tc.OAuth.IntrospectionClientSecret,
 		},
 	}
 

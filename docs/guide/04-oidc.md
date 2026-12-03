@@ -16,6 +16,8 @@ Add a redirect URI for each MCP client you use. Take the exact values from [Redi
 
 Access tokens must carry the audience set in `[oauth].audience`; without it, login succeeds but `/mcp` calls fail audience validation. The claim named by `[oauth].identity_claim_field` (typically `email` or `preferred_username`) must be present in the token.
 
+If the IdP issues opaque access tokens, as PrivX does, also set `[oauth].introspection_client_id` and `introspection_client_secret`. Audience and identity claim are then read from the [introspection response](../reference/oidc/OIDC.md#opaque-access-tokens).
+
 ## 4) Map identities to PrivX users
 
 If the IdP identifier differs from the PrivX username, bridge the difference with `[oauth].identity_mapping_rule`. Set `[permissions].source_type` to the PrivX directory that holds those users.
@@ -23,6 +25,8 @@ If the IdP identifier differs from the PrivX username, bridge the difference wit
 ## 5) Determine if you need the DCR stub
 
 Some MCP clients require Dynamic Client Registration when connecting over HTTP. Entra ID and Okta expose no DCR endpoint for this use case, so when a client demands it, configure `[oauth].dcr_stub_client_id` and `dcr_stub_client_secret` on the server. Static client credentials are simpler to operate, so use the stub only when needed.
+
+PrivX is an exception: always set `dcr_stub_client_id`, even with static client credentials. See [PrivX as the OIDC provider](../reference/oidc/privx.md#why-dcr_stub_client_id-is-required).
 
 ## 6) Validate end to end
 
@@ -34,6 +38,7 @@ Start the server, connect one MCP client, complete the browser login, and run on
 - [Keycloak](../reference/oidc/keycloak.md)
 - [Microsoft Entra ID](../reference/oidc/entra-id/ENTRA-ID.md)
 - [Okta](../reference/oidc/okta.md) - includes federating to Microsoft Entra ID
+- [PrivX](../reference/oidc/privx.md)
 
 ## Navigation
 

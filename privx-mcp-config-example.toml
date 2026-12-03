@@ -196,8 +196,19 @@ identity_mapping_rule = "as-is"
 # mcp.json; the difference is that the AI MCP client is not aware of, and is
 # not responsible for providing, these parameters.
 #
+# With the PrivX OIDC provider, dcr_stub_client_id is required also for
+# clients with static credentials. The secret can then be left unset.
+# See docs/reference/oidc/privx.md.
+#
 # dcr_stub_client_id = "your-oauth-client-app-id"
 # dcr_stub_client_secret = "your-oauth-client-app-secret"
+
+# Opaque (non-JWT) access tokens, for example from the PrivX OIDC provider.
+# When both are set, bearer tokens that are not JWTs are verified at the
+# provider's introspection_endpoint (from discovery). JWTs still use JWKS.
+# PrivX also requires "openid" in scopes. See docs/reference/oidc/privx.md.
+# introspection_client_id = "your-oauth-client-app-id"
+# introspection_client_secret = "your-oauth-client-app-secret"
 
 # ------ Cursor MCP client setup ------
 #
