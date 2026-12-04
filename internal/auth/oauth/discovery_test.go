@@ -18,7 +18,8 @@ func TestHTTPDiscoveryClient_Fetch(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = fmt.Fprintf(w, `{
 			"issuer":%q,
-			"jwks_uri":"https://issuer.example.com/keys"
+			"jwks_uri":"https://issuer.example.com/keys",
+			"introspection_endpoint":"https://issuer.example.com/introspect"
 		}`, server.URL)
 	}))
 	defer server.Close()
@@ -35,6 +36,9 @@ func TestHTTPDiscoveryClient_Fetch(t *testing.T) {
 	}
 	if doc.JWKSURI != "https://issuer.example.com/keys" {
 		t.Fatalf("jwks_uri = %q", doc.JWKSURI)
+	}
+	if doc.IntrospectionEndpoint != "https://issuer.example.com/introspect" {
+		t.Fatalf("introspection_endpoint = %q", doc.IntrospectionEndpoint)
 	}
 }
 

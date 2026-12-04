@@ -26,7 +26,7 @@ func TestRegisterRoutesValidatesInput(t *testing.T) {
 	}
 
 	core := runtime.NewCore(
-		config.ServerConfig{Name: "test", Version: "test"},
+		config.ServerConfig{Name: "test"},
 		stubAuthenticator{},
 		registry.NewRegistry(),
 		runtime.NewPermissionEngine(),
@@ -54,7 +54,7 @@ func TestRegisterRoutesValidatesInput(t *testing.T) {
 
 func TestRegisterRoutesMountsMCPPath(t *testing.T) {
 	core := runtime.NewCore(
-		config.ServerConfig{Name: "test", Version: "test"},
+		config.ServerConfig{Name: "test"},
 		stubAuthenticator{},
 		registry.NewRegistry(),
 		runtime.NewPermissionEngine(),

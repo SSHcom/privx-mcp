@@ -14,7 +14,6 @@ import (
 type tomlConfig struct {
 	Server struct {
 		Name       string `toml:"name"`
-		Version    string `toml:"version"`
 		PublicURL  string `toml:"public_url"`
 		ListenAddr string `toml:"listen_addr"`
 		TLSCert    string `toml:"tls_cert_file"`
@@ -79,6 +78,9 @@ type tomlConfig struct {
 
 		DCRStubClientID     string `toml:"dcr_stub_client_id"`
 		DCRStubClientSecret string `toml:"dcr_stub_client_secret"`
+
+		IntrospectionClientID     string `toml:"introspection_client_id"`
+		IntrospectionClientSecret string `toml:"introspection_client_secret"`
 	} `toml:"oauth"`
 }
 
@@ -143,7 +145,6 @@ func tomlToConfig(tc *tomlConfig) (*Config, error) {
 	cfg := &Config{
 		Server: ServerConfig{
 			Name:                       tc.Server.Name,
-			Version:                    tc.Server.Version,
 			PublicURL:                  tc.Server.PublicURL,
 			ListenAddr:                 tc.Server.ListenAddr,
 			TLSCertFile:                tc.Server.TLSCert,
@@ -191,6 +192,9 @@ func tomlToConfig(tc *tomlConfig) (*Config, error) {
 			IdentityMappingRule: strings.TrimSpace(tc.OAuth.IdentityMappingRule),
 			DCRStubClientID:     tc.OAuth.DCRStubClientID,
 			DCRStubClientSecret: tc.OAuth.DCRStubClientSecret,
+
+			IntrospectionClientID:     strings.TrimSpace(tc.OAuth.IntrospectionClientID),
+			IntrospectionClientSecret: tc.OAuth.IntrospectionClientSecret,
 		},
 	}
 

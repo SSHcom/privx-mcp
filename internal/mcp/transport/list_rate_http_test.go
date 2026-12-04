@@ -23,7 +23,7 @@ func TestToolsListRateLimitHTTPBody(t *testing.T) {
 	})
 
 	core := runtime.NewCore(
-		config.ServerConfig{Name: "test", Version: "test"},
+		config.ServerConfig{Name: "test"},
 		stubAuthenticator{},
 		reg,
 		runtime.NewPermissionEngine(),

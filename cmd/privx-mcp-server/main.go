@@ -19,6 +19,16 @@ func main() {
 // run holds the server lifecycle so that deferred cleanup still executes on the
 // failure paths; it returns the process exit code.
 func run() int {
+	if hasArg(os.Args[1:], "-h", "--help") {
+		if err := printHelp(os.Stdout); err != nil {
+			_, _ = fmt.Fprintf(os.Stderr, "%v\n", err)
+
+			return 1
+		}
+
+		return 0
+	}
+
 	if hasArg(os.Args[1:], "--version") {
 		if err := version.Fprint(os.Stdout, version.Server); err != nil {
 			_, _ = fmt.Fprintf(os.Stderr, "%v\n", err)

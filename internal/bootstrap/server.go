@@ -186,7 +186,7 @@ func buildRuntimeCore(cfg *config.Config, authenticator auth.Authenticator, clai
 }
 
 // identityVerifier is the HTTP-edge bearer check.
-// OAuth uses JWKS, m2m compares a secret, and m2m-jwt maps a JWT claim.
+// OAuth uses JWKS (and introspection for opaque tokens when configured), m2m compares a secret, and m2m-jwt maps a JWT claim.
 type identityVerifier interface {
 	Verify(ctx context.Context, raw string) (*oauth.IdentityClaims, error)
 	Close()
@@ -207,13 +207,61 @@ func buildIdentityVerifier(cfg *config.Config) (identityVerifier, error) {
 		return nil, err
 	}
 
-	return oauth.NewJWKSTokenVerifier(oauth.JWKSTokenVerifierConfig{
+	jwtVerifier, err := oauth.NewJWKSTokenVerifier(oauth.JWKSTokenVerifierConfig{
 		JWKSURI:          jwksURI,
 		ExpectedIssuer:   issuerURL,
 		ExpectedAudience: provider.ExpectedAudience,
 		CacheTTL:         provider.JWKSCacheTTL,
 		AllowHTTP:        provider.AllowHTTP,
 	})
+	if err != nil {
+		return nil, err
+	}
+
+	if provider.IntrospectionClientID == "" {
+		return jwtVerifier, nil
+	}
+
+	opaqueVerifier, err := buildIntrospectionVerifier(provider, issuerURL)
+	if err != nil {
+		jwtVerifier.Close()
+
+		return nil, err
+	}
+
+	return &oauth.RoutingTokenVerifier{JWT: jwtVerifier, Opaque: opaqueVerifier}, nil
+}
+
+// buildIntrospectionVerifier reads introspection_endpoint from discovery and
+// fails when the provider does not advertise one.
+func buildIntrospectionVerifier(provider config.OAuthConfig, issuerURL string) (*oauth.IntrospectionVerifier, error) {
+	discoveryCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	doc, err := oauth.NewHTTPDiscoveryClient(nil, provider.AllowHTTP).Fetch(discoveryCtx, issuerURL)
+	if err != nil {
+		return nil, fmt.Errorf("fetch provider discovery document: %w", err)
+	}
+
+	if doc.IntrospectionEndpoint == "" {
+		return nil, fmt.Errorf("oauth.introspection_client_id is set but the provider discovery document has no introspection_endpoint")
+	}
+
+	verifier, err := oauth.NewIntrospectionVerifier(oauth.IntrospectionVerifierConfig{
+		Endpoint:         doc.IntrospectionEndpoint,
+		ClientID:         provider.IntrospectionClientID,
+		ClientSecret:     provider.IntrospectionClientSecret,
+		ExpectedIssuer:   issuerURL,
+		ExpectedAudience: provider.ExpectedAudience,
+		AllowHTTP:        provider.AllowHTTP,
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	logging.Info("opaque access tokens enabled", "introspection_endpoint", doc.IntrospectionEndpoint)
+
+	return verifier, nil
 }
 
 func resolveVerifierEndpoints(issuerURL, jwksURI string, allowHTTP bool) (string, string, error) {

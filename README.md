@@ -38,7 +38,7 @@ Machine-to-machine mode is for automated clients with no interactive sign-in. Th
 
 - Go 1.26.5+
 - A PrivX instance with an API client, which the server uses to look up users, roles, and permissions, and an [external token provider](docs/reference/server/privx-token-provider.md), which lets tools call PrivX as the signed-in user. See [PrivX configuration](docs/reference/server/privx.md).
-- For OAuth: an IdP issuing OIDC tokens
+- For OAuth: an IdP issuing OIDC tokens. Note that it is possible to use PrivX as the OIDC provider.
 
 ## Security Precautions
 
@@ -62,6 +62,10 @@ Some tools can return secrets or raw session content. These need to be enabled b
   - [Development](docs/development/DEVELOPMENT.md) – Development HowTos
   - [Diagrams](docs/diagrams/) - Architectural diagrams (Browser based)
 - [Deployment](deploy/README.md) – Deployment Examples (Docker, Systemd, Keycloak)
+
+> **Note**
+>
+> Throughout the documentation, you can see referenes to the server configuration file. These will be in the `[<section>].<parameter>` format. We will not repeatedly mention that *"we are now referring to the configuration file"*.
 
 ## **Support & Commercial Services**
 

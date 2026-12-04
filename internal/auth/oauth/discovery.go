@@ -15,6 +15,8 @@ import (
 type DiscoveryDocument struct {
 	Issuer  string
 	JWKSURI string
+	// IntrospectionEndpoint is empty when the provider does not advertise one.
+	IntrospectionEndpoint string
 }
 
 // HTTPDiscoveryClient fetches OIDC discovery metadata from the provider issuer URL.
@@ -76,8 +78,9 @@ func (c *HTTPDiscoveryClient) Fetch(ctx context.Context, issuerURL string) (*Dis
 	}
 
 	var doc struct {
-		Issuer  string `json:"issuer"`
-		JWKSURI string `json:"jwks_uri"`
+		Issuer                string `json:"issuer"`
+		JWKSURI               string `json:"jwks_uri"`
+		IntrospectionEndpoint string `json:"introspection_endpoint"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&doc); err != nil {
 		return nil, fmt.Errorf("failed to decode discovery document: %w", err)
@@ -91,9 +94,17 @@ func (c *HTTPDiscoveryClient) Fetch(ctx context.Context, issuerURL string) (*Dis
 		return nil, fmt.Errorf("jwks_uri: %w", err)
 	}
 
+	introspection := strings.TrimSpace(doc.IntrospectionEndpoint)
+	if introspection != "" {
+		if _, err := utils.RequireHTTPURL(introspection, c.allowHTTP); err != nil {
+			return nil, fmt.Errorf("introspection_endpoint: %w", err)
+		}
+	}
+
 	return &DiscoveryDocument{
-		Issuer:  issuerURL,
-		JWKSURI: doc.JWKSURI,
+		Issuer:                issuerURL,
+		JWKSURI:               doc.JWKSURI,
+		IntrospectionEndpoint: introspection,
 	}, nil
 }
 

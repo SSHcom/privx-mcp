@@ -13,7 +13,7 @@ Documentation has been split into four parts:
 2. [Installation](guide/02-install.md)
 3. [Configure the server](guide/03-configure.md)
 4. Choose one auth path:
-   - [Configure OIDC](guide/04-oidc.md) (Keycloak, Microsoft Entra ID, or Okta)
+   - [Configure OIDC](guide/04-oidc.md) (Keycloak, Microsoft Entra ID, Okta, or PrivX)
    - [Configure machine-to-machine access](guide/04-m2m/04-m2m.md)
 5. [Security and user operations](guide/05-security-and-usage.md)
 
@@ -34,6 +34,7 @@ Supporting documentation, grouped by topic. The guide points into these pages.
   - [Microsoft Entra ID](reference/oidc/entra-id/ENTRA-ID.md)
   - [Entra auth flow diagram](reference/oidc/entra-id/auth-flow.md)
   - [Okta](reference/oidc/okta.md), including federation to Microsoft Entra ID
+  - [PrivX](reference/oidc/privx.md)
 
 - Clients
   - [MCP client configuration](reference/clients/CLIENTS.md)

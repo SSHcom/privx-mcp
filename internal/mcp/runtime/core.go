@@ -16,7 +16,6 @@ package runtime
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -26,6 +25,7 @@ import (
 	"github.com/pmsshintegration/privx-mcp/internal/mcp/registry"
 	"github.com/pmsshintegration/privx-mcp/internal/service/security"
 	"github.com/pmsshintegration/privx-mcp/internal/service/session"
+	"github.com/pmsshintegration/privx-mcp/internal/version"
 )
 
 const methodListTools = "tools/list"
@@ -111,7 +111,7 @@ func NewCore(
 	}
 
 	c.mcpServer = mcp.NewServer(
-		&mcp.Implementation{Name: cfg.Name, Version: cfg.Version},
+		&mcp.Implementation{Name: cfg.Name, Version: version.MustComponent(version.Server, version.ServerBinary)},
 		&mcp.ServerOptions{
 			PageSize: mcp.DefaultPageSize,
 			Capabilities: &mcp.ServerCapabilities{
@@ -148,9 +148,6 @@ func (c *Core) LogToolBody(name string) bool {
 
 	return !tool.Sensitive
 }
-
-// ServerInfo returns the server name and version as a display string.
-func (c *Core) ServerInfo() string { return fmt.Sprintf("%s v%s", c.cfg.Name, c.cfg.Version) }
 
 // receivingMiddleware copies identity claims from the SDK request extra onto
 // the handler context, applies the list quota, then hides tools the caller

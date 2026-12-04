@@ -1,0 +1,28 @@
+== privx-mcp-server ==
+
+Streamable HTTP MCP server for PrivX.
+
+Usage
+-----
+
+  privx-mcp-server
+  privx-mcp-server --config <config file>.toml
+  privx-mcp-server --help
+  privx-mcp-server --version
+
+  --config <path>   Config file to use (also --config=<path>)
+  -h, --help        Show this help (no config, no network)
+  --version         Print version lines (no config, no network)
+
+Configuration
+-------------
+
+The server uses the first of these config files that exists:
+
+  1. $PRIVX_MCP_CONFIG
+  2. --config <path>
+  3. /etc/privx-mcp/config.toml
+  4. ./privx-mcp-config.toml
+
+If none exists, the server uses defaults and environment overrides. See
+docs/reference/server/SERVER.md in the Git repository for the settings.

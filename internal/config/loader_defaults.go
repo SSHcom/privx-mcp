@@ -5,8 +5,6 @@ import (
 	"time"
 
 	"github.com/BurntSushi/toml"
-
-	"github.com/pmsshintegration/privx-mcp/internal/version"
 )
 
 func applyDefaults(cfg *Config, meta toml.MetaData) {
@@ -21,10 +19,6 @@ func applyDefaults(cfg *Config, meta toml.MetaData) {
 func applyServerDefaults(cfg *Config, meta toml.MetaData) {
 	if cfg.Server.Name == "" {
 		cfg.Server.Name = "privx-mcp-server"
-	}
-
-	if cfg.Server.Version == "" {
-		cfg.Server.Version = version.MustComponent(version.Server, version.ServerBinary)
 	}
 
 	if cfg.Server.ListenAddr == "" {
