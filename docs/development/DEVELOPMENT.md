@@ -4,12 +4,15 @@ How to build, test, lint and run the MCP server as a developer.
 
 ## Table of contents
 
-- [Project structure](#project-structure)
-- [Tasks](#tasks)
-- [Building](#building)
-- [Running the server](#running-the-server)
-- [Secure code](#secure-code)
-- [AI directions](#ai-directions)
+- [Development](#development)
+  - [Table of contents](#table-of-contents)
+  - [Project structure](#project-structure)
+  - [Versioning](#versioning)
+  - [Tasks](#tasks)
+  - [Building](#building)
+  - [Running the server](#running-the-server)
+  - [Secure code](#secure-code)
+  - [AI directions](#ai-directions)
 
 ## Project structure
 
@@ -43,6 +46,24 @@ internal/
     register.go        # Topic registration + registration-time filtering
   utils/               # Shared helpers (email, file, string, bool, map readers, date)
 ```
+
+## Versioning
+
+Versions are maintained in [version.json](../../internal/version/version.json), which is embedded in the binaries at build time. The server reports its version to MCP clients, and `--version` prints the entries for the server or the proxy. 
+
+The minor version always matches the PrivX version that the MCP server was developed against. For example, development against PrivX 44 gives minor version 44. This applies to the server, the proxy and the PrivX SDK:
+
+| Entry in `version.json`  | Example  |
+| ------------------------ | -------- |
+| `server.privx-mcp`       | `1.44.0` |
+| `server.privx-sdk-go`    | `2.44.0` |
+| `proxy.privx-mcp-proxy`  | `1.44.0` |
+
+When changing versions:
+
+- Keep `server.privx-sdk-go` equal to the `github.com/SSHcom/privx-sdk-go/v2` version in [go.mod](../../go.mod).
+- Keep both `modelcontextprotocol/go-sdk` entries equal to the `github.com/modelcontextprotocol/go-sdk` version in `go.mod`. This is a third-party library, so its minor version does not follow PrivX.
+- Update the expected versions in [version_test.go](../../internal/version/version_test.go).
 
 ## Tasks
 

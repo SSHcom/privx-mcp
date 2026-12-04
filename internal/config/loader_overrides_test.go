@@ -80,7 +80,7 @@ func TestApplyOAuthEnvOverrides(t *testing.T) {
 }
 
 func TestApplyOAuthScopesTrimsEntries(t *testing.T) {
-	t.Setenv("OAUTH_SCOPES", " openid, ,profile ,email ")
+	t.Setenv("OAUTH_SCOPES", " openid,profile ,email ")
 
 	cfg := &Config{}
 	if err := applyEnvOverrides(cfg); err != nil {
@@ -89,6 +89,16 @@ func TestApplyOAuthScopesTrimsEntries(t *testing.T) {
 
 	if len(cfg.OAuth.Scopes) != 3 || cfg.OAuth.Scopes[0] != "openid" || cfg.OAuth.Scopes[1] != "profile" || cfg.OAuth.Scopes[2] != "email" {
 		t.Fatalf("scopes = %v", cfg.OAuth.Scopes)
+	}
+}
+
+func TestApplyOAuthScopesEnvRejectsBlank(t *testing.T) {
+	t.Setenv("OAUTH_SCOPES", "openid, ,profile")
+
+	cfg := &Config{}
+	err := applyEnvOverrides(cfg)
+	if err == nil || !strings.Contains(err.Error(), "oauth.scopes contains a blank entry") {
+		t.Fatalf("error = %v", err)
 	}
 }
 

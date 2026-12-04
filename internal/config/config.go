@@ -13,8 +13,7 @@ type Config struct {
 
 // ServerConfig holds MCP server metadata, network settings, and TLS.
 type ServerConfig struct {
-	Name    string // MCP server name, default "privx-mcp-server"
-	Version string // Server version
+	Name string // MCP server name, default "privx-mcp-server"
 
 	// PublicURL is the externally reachable base URL of this server,
 	// e.g. "http://localhost:8181" or "https://mcp.example.com".
@@ -156,8 +155,9 @@ type PermissionsConfig struct {
 // (formerly the [dcr] section) are merged into this section.
 type OAuthConfig struct {
 	IssuerURL string // OIDC discovery base URL; also the expected iss claim in tokens
-	// AllowHTTP permits non-loopback http for issuer_url and jwks_uri.
-	// When false, plain HTTP is limited to localhost and loopback addresses.
+	// AllowHTTP permits non-loopback http for server-to-IdP calls: discovery
+	// (issuer_url), jwks_uri, and the introspection endpoint. When false, plain
+	// HTTP is limited to localhost and loopback addresses.
 	AllowHTTP bool
 	// ExpectedAudience is the expected audience (aud claim) of bearer JWTs sent
 	// to /mcp.

@@ -17,10 +17,6 @@ func applyEnvOverrides(cfg *Config) error {
 		cfg.Server.Name = v
 	}
 
-	if v := os.Getenv("SERVER_VERSION"); v != "" {
-		cfg.Server.Version = v
-	}
-
 	if v := os.Getenv("SERVER_PUBLIC_URL"); v != "" {
 		cfg.Server.PublicURL = v
 	}

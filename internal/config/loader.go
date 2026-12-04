@@ -14,7 +14,6 @@ import (
 type tomlConfig struct {
 	Server struct {
 		Name       string `toml:"name"`
-		Version    string `toml:"version"`
 		PublicURL  string `toml:"public_url"`
 		ListenAddr string `toml:"listen_addr"`
 		TLSCert    string `toml:"tls_cert_file"`
@@ -146,7 +145,6 @@ func tomlToConfig(tc *tomlConfig) (*Config, error) {
 	cfg := &Config{
 		Server: ServerConfig{
 			Name:                       tc.Server.Name,
-			Version:                    tc.Server.Version,
 			PublicURL:                  tc.Server.PublicURL,
 			ListenAddr:                 tc.Server.ListenAddr,
 			TLSCertFile:                tc.Server.TLSCert,

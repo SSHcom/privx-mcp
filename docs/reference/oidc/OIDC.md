@@ -34,7 +34,15 @@ Some providers, such as the PrivX OIDC provider, issue opaque access tokens inst
 
 The server chooses per token. A bearer token with three dot-separated parts is verified as a JWT with JWKS, as before. Any other token is sent to the introspection endpoint. Without the introspection settings, every token is verified as a JWT.
 
-An opaque token is accepted when the response has `active: true`, the response `client_id` equals `[oauth].audience` or its `aud` contains it, `exp` (when present) is in the future, `iss` (when present) matches `[oauth].issuer_url` aside from one trailing slash, and `sub` is set. The response fields become the token claims, so `identity_claim_field` works as it does for JWTs, for example `preferred_username`.
+An opaque token is accepted when the introspection response meets all of these:
+
+- `active` is `true`. The provider sets this field to `false` for an expired, revoked or unknown token.
+- `client_id` equals `[oauth].audience`, or `aud` contains `[oauth].audience`.
+- `exp`, when present, is in the future.
+- `iss`, when present, matches `[oauth].issuer_url`, ignoring one trailing slash.
+- `sub` is set.
+
+The response fields become the token claims, so `identity_claim_field` works as it does for JWTs, for example `preferred_username`.
 
 Active results are cached for up to 60 seconds, keyed by a SHA-256 hash of the token, and never past the token's `exp`. A token revoked at the IdP can therefore keep working for up to 60 seconds.
 

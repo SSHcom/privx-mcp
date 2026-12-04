@@ -42,7 +42,6 @@ func TestLoadConfig_FromTOMLFile(t *testing.T) {
 	content := `
 [server]
 name = "test-server"
-version = "2.0.0"
 public_url = "http://localhost:8181"
 disable_localhost_protection = true
 stateless = true
@@ -93,9 +92,6 @@ identity_mapping_rule = "strip-domain"
 
 	if cfg.Server.Name != "test-server" {
 		t.Errorf("Server.Name = %q, want %q", cfg.Server.Name, "test-server")
-	}
-	if cfg.Server.Version != "2.0.0" {
-		t.Errorf("Server.Version = %q, want %q", cfg.Server.Version, "2.0.0")
 	}
 	if cfg.Server.LogFile != "/tmp/privx-mcp.log" {
 		t.Errorf("Server.LogFile = %q, want %q", cfg.Server.LogFile, "/tmp/privx-mcp.log")
