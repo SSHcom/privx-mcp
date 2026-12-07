@@ -1,9 +1,6 @@
 # PrivX as the OIDC provider
 
-Setup for using the PrivX OIDC provider to sign MCP users in. PrivX differs from the other providers in two ways that affect the server configuration:
-
-- It issues **opaque access tokens** instead of JWTs, so the server verifies them with [token introspection](OIDC.md#opaque-access-tokens).
-- It does not answer all the discovery URLs MCP clients try, so `dcr_stub_client_id` [must be set](#why-dcr_stub_client_id-is-required) even when every client has static credentials.
+Setup for using the PrivX OIDC provider to sign MCP users in. The PrivX steps are the same for both [server setups](#choose-a-setup).
 
 ## Related documents
 
@@ -36,10 +33,10 @@ Notes on the fields:
 
 | Field                    | Notes                                                                                                                                                                                                    |
 | ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Audience                 | Defaults to the Client ID when left empty. Use it as `[oauth].audience`.                                                                                                                                 |
+| Audience                 | Leave empty, so it defaults to the Client ID. Use the Client ID as `[oauth].audience`.                                                                                                                   |
 | Issuer                   | **Auto-generated.** Use it as `[oauth].issuer_url`, including the trailing slash.                                                                                                                        |
-| Client ID                | **Auto-generated.** Use it as `[oauth].dcr_stub_client_id` and `[oauth].introspection_client_id`, and in the MCP client configuration.                                                                   |
-| Client Secret            | **Auto-generated.** Use it as `[oauth].introspection_client_secret` and in the MCP client configuration.                                                                                                 |
+| Client ID                | **Auto-generated.** Use it as `[oauth].audience` and in the MCP client configuration. Setup A also uses it as `dcr_stub_client_id` and `introspection_client_id`.                                        |
+| Client Secret            | **Auto-generated.** Use it in the MCP client configuration. Setup A also uses it as `introspection_client_secret`.                                                                                       |
 | Scopes Enabled           | Enable `profile` for `preferred_username` and `offline_access` for refresh. The MCP server does not need `phone`, `address`, or `privx_roles`. `openid` is not in this list but must still be requested. |
 | Grant Type Refresh Token | Lets clients refresh without a new sign-in.                                                                                                                                                              |
 | Allowed Redirect URIs    | Add the redirect URI of each MCP client.                                                                                                                                                                 |
@@ -53,9 +50,29 @@ The auto-generated issuer URL has the form `https://<privx-host>/oidc/<id>/`. Ch
 curl https://privx.example.com/oidc/<id>/.well-known/openid-configuration
 ```
 
-The response must be JSON that lists an `introspection_endpoint`. An HTML page means the URL is wrong.
+The response must be JSON with a `jwks_uri`, and for setup A below an `introspection_endpoint`. An HTML page means the URL is wrong.
 
-## MCP server configuration
+## Choose a setup
+
+After sign-in, an OIDC provider returns an ID token and an access token to the MCP client. MCP clients send only the access token to the MCP server.
+
+PrivX's ID token is a JWT, but its access token is [opaque](OIDC.md#opaque-access-tokens): a string the server cannot read. The server checks it by asking PrivX through introspection. That leaves two ways to set things up:
+
+- **A:** Configure introspection.
+- **B:** Use [privx-mcp-proxy](../clients/privx-mcp-proxy.md#which-token-the-proxy-sends). It detects the opaque access token and sends the ID token instead, which the server checks with JWKS, as with providers that issue JWT access tokens.
+
+| Setup                                                                      | MCP clients                                      | Server verifies                                   | Server settings                                   |
+| -------------------------------------------------------------------------- | ------------------------------------------------ | ------------------------------------------------- | ------------------------------------------------- |
+| [A: any MCP client](#setup-a-identify-users-with-privx-with-introspection) | Cursor, Claude, and others, and the proxy        | Access tokens by introspection, ID tokens by JWKS | `introspection_client_*` and `dcr_stub_client_id` |
+| [B: privx-mcp-proxy only](#setup-b-identify-users-with-privx-id-tokens)    | [privx-mcp-proxy](../clients/privx-mcp-proxy.md) | ID tokens by JWKS                                 | Neither                                           |
+
+Setup B has no proxy settings on the server. The proxy runs on the user's machine as the MCP client, and the server does not know it is there. The server only verifies the JWTs it receives with JWKS, as it does with any provider that issues JWT access tokens. Without introspection it rejects the opaque access tokens other MCP clients send.
+
+## Setup A: Identify users with PrivX with introspection
+
+Use this setup when MCP clients other than privx-mcp-proxy connect. The proxy works with it too.
+
+### Server configuration
 
 ```toml
 [oauth]
@@ -69,7 +86,7 @@ identity_mapping_rule = "as-is"
 introspection_client_id = "<client-id>"
 introspection_client_secret = "<client-secret>"
 
-# Required with PrivX, also for clients with static credentials.
+# Lets MCP clients discover the PrivX endpoints.
 # Leave dcr_stub_client_secret unset unless a client depends on DCR.
 dcr_stub_client_id = "<client-id>"
 
@@ -78,38 +95,28 @@ dcr_stub_client_id = "<client-id>"
 source_type = "LOCAL"
 ```
 
-| Setting                   | Notes                                                                                                                                      |
-| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `audience`                | The client ID of the OIDC client the MCP clients sign in with. It is compared with the `client_id` or `aud` of the introspection response. |
-| `scopes`                  | Must include `openid`. PrivX returns `sub` from introspection only for tokens granted `openid`, and a token without `sub` is rejected.     |
-| `identity_claim_field`    | A field of the introspection response that identifies the PrivX user.                                                                      |
-| `introspection_client_id` | Set together with `introspection_client_secret`. The server sends them with HTTP Basic authentication.                                     |
-| `dcr_stub_client_id`      | See [Why `dcr_stub_client_id` is required](#why-dcr_stub_client_id-is-required).                                                           |
-| `source_type`             | The directory that holds your users, for example `LOCAL`, `AD`, or `MICROSOFTGRAPH`.                                                       |
+| Setting                   | Notes                                                                                                                                                                       |
+| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `audience`                | The client ID of the OIDC client the MCP clients sign in with. It is compared with the `client_id` or `aud` of the introspection response, and with the `aud` of ID tokens. |
+| `scopes`                  | Must include `openid`. PrivX returns `sub` from introspection only for tokens granted `openid`, and a token without `sub` is rejected.                                      |
+| `identity_claim_field`    | A field of the introspection response and the ID token that identifies the PrivX user.                                                                                      |
+| `introspection_client_id` | Set together with `introspection_client_secret`. The server sends them with HTTP Basic authentication.                                                                      |
+| `dcr_stub_client_id`      | See [Why](#why-dcr_stub_client_id-is-required) `dcr_stub_client_id` [is required](#why-dcr_stub_client_id-is-required).                                                     |
+| `source_type`             | The directory that holds your users, for example `LOCAL`, `AD`, or `MICROSOFTGRAPH`.                                                                                        |
 
 The same settings are available as environment variables, see [MCP server configuration](../server/SERVER.md#oauth). Configure `[server]` and `[privx_auth]` as for any other provider, see [Configure the server](../../guide/03-configure.md).
 
-## Why `dcr_stub_client_id` is required
+The server tells the two token types apart by shape: a token with three dot-separated parts is verified as a JWT with JWKS, anything else through introspection. Cursor, Claude, and other clients send the opaque access token. privx-mcp-proxy sends the ID token, see [How it works](#how-it-works).
 
-Without it, the server's protected resource metadata names PrivX as the authorization server, and the MCP client has to discover the PrivX endpoints itself. The PrivX issuer URL has a path, and clients may first insert `.well-known` between the host and that path:
+### Why `dcr_stub_client_id` is required
 
-| URL                                                                | PrivX response         |
-| ------------------------------------------------------------------ | ---------------------- |
-| `https://<host>/.well-known/oauth-authorization-server/oidc/<id>/` | Redirect to the web UI |
-| `https://<host>/.well-known/openid-configuration/oidc/<id>`        | Redirect to the web UI |
-| `https://<host>/oidc/<id>/.well-known/openid-configuration`        | The discovery document |
+Generic MCP clients, such as Cursor and Claude, cannot find the PrivX sign-in page on their own. They look up the PrivX endpoints in the standard places, which PrivX does not support, and sign-in ends on the PrivX main page. privx-mcp-proxy does not have this problem, because it was written to look them up where PrivX publishes them.
 
-PrivX redirects unknown paths to its web UI instead of returning `404`, so the client gets an HTML page instead of metadata. Signing in then shows the PrivX main page instead of completing the login.
+When `dcr_stub_client_id` is set, the MCP server fetches the PrivX endpoints and publishes them at `/.well-known/oauth-authorization-server` on its own URL, where generic clients find them. Sign-in and token requests still go directly to PrivX.
 
-With `dcr_stub_client_id` set, discovery works like this:
+The setting also enables the [DCR stub](OIDC.md#dynamic-client-registration-dcr) endpoint `/register`, for clients that ask for a client ID instead of reading one from their configuration. The stub registers nothing: it returns `dcr_stub_client_id`, so set it to the client ID of the PrivX OIDC client. A client that uses `/register` also needs the client secret to get tokens from PrivX, and `/register` returns it when `dcr_stub_client_secret` is set. Set the secret only if such a client connects, because anyone who can reach the server can call `/register` and read it. Clients configured with a client ID and secret do not call `/register` and do not need it.
 
-1. The server names itself as the authorization server.
-2. It serves `/.well-known/oauth-authorization-server`, built from the PrivX discovery document, with `[oauth].scopes` as `scopes_supported`.
-3. The client gets the correct PrivX authorization and token endpoints from that document. Login and token exchange still go directly to PrivX.
-
-The setting also enables the [DCR stub](OIDC.md#dynamic-client-registration-dcr) endpoint `/register`, which answers anyone who can reach the server. Without `dcr_stub_client_secret` it hands out only the client ID, and each MCP client supplies the secret from its own configuration. Set the secret only if a client depends on DCR and cannot be given static credentials: `/register` then returns the secret to any caller.
-
-## MCP client configuration
+### MCP client configuration
 
 Give each client the client ID and client secret of the PrivX OIDC client, and register its redirect URI on that client. The client must request `openid`. See [MCP client configuration](../clients/CLIENTS.md) for each client.
 
@@ -130,7 +137,38 @@ Example for Cursor:
 }
 ```
 
-Example `[client]` section for [privx-mcp-proxy](../clients/privx-mcp-proxy.md):
+For privx-mcp-proxy, use the `[client]` section [of setup B](#proxy-configuration).
+
+## Setup B: Identify users with PrivX ID tokens
+
+Use this setup when every user connects through [privx-mcp-proxy](../clients/privx-mcp-proxy.md). The server needs neither introspection nor the DCR stub, so it makes no introspection calls to PrivX and does not expose `/register`. The `[oauth]` settings are the ones any JWT provider needs.
+
+### Server configuration
+
+```toml
+[oauth]
+issuer_url = "https://privx.example.com/oidc/<id>/"
+audience = "<client-id>"
+scopes = ["openid", "profile", "email", "offline_access"]
+identity_claim_field = "preferred_username"
+identity_mapping_rule = "as-is"
+
+[permissions]
+# Users Directory type of the external token provider
+source_type = "LOCAL"
+```
+
+| Setting                | Notes                                                                                         |
+| ---------------------- | --------------------------------------------------------------------------------------------- |
+| `audience`             | The client ID of the OIDC client the proxy signs in with. It must equal the ID token's `aud`. |
+| `identity_claim_field` | A claim of the ID token that identifies the PrivX user.                                       |
+| `source_type`          | The directory that holds your users, for example `LOCAL`, `AD`, or `MICROSOFTGRAPH`.          |
+
+Configure `[server]` and `[privx_auth]` as for any other provider, see [Configure the server](../../guide/03-configure.md).
+
+Without the introspection settings, the server verifies every bearer token as a JWT. A client that sends the opaque PrivX access token, such as Cursor or Claude, is rejected with `invalid_token`.
+
+### Proxy configuration
 
 ```toml
 [client]
@@ -140,17 +178,26 @@ scopes = ["openid", "profile", "email", "offline_access"]
 token_endpoint_auth_method = "client_secret_post"
 ```
 
+`openid` is required: without it PrivX returns no ID token, and the proxy falls back to the opaque access token. Register the proxy's callback URI, by default `http://localhost:<proxy-port>/oauth/callback`, under **Allowed Redirect URIs**.
+
+### How it works
+
+The server handles the ID token as it handles a JWT access token from any other provider: it verifies the token with the PrivX JWKS and reads the user from its claims. Its `iss` is the issuer URL, its `aud` is the client ID, and it carries `preferred_username`. The proxy needs no DCR stub, because it fetches `<issuer>/.well-known/openid-configuration`, which PrivX answers. Why the proxy [sends the ID token](../clients/privx-mcp-proxy.md#which-token-the-proxy-sends) is explained in the proxy documentation.
+
+A verified ID token stays valid until its `exp`, one hour after it was issued, even if the session is revoked in PrivX before then. An access token checked through introspection stops working within 60 seconds of revocation.
+
 ## Troubleshooting
 
-Set `[server].log_level = "debug"` to see why a token was rejected. The server logs `opaque token rejected` with a `reason`, the token's `client_id` and `scope`, and the names of the returned claims.
+Set `[server].log_level = "debug"` to see why a token was rejected. For opaque access tokens the server logs `opaque token rejected` with a `reason`, the token's `client_id` and `scope`, and the names of the returned claims. For JWTs, including the ID tokens the proxy sends, it logs `token verification failed` with a `reason`.
 
-| Symptom or log reason                              | What to check                                                                                                       |
-| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| Sign-in shows the PrivX main page                  | `[oauth].dcr_stub_client_id` is set, see [above](#why-dcr_stub_client_id-is-required).                              |
-| Startup fails: no `introspection_endpoint`         | `[oauth].issuer_url` points at the PrivX OIDC provider's discovery document.                                        |
-| `missing_subject`                                  | The token was granted without `openid`. Add the scope and sign in again.                                            |
-| `wrong_audience`                                   | `[oauth].audience` equals the client ID the MCP client signed in with.                                              |
-| `wrong_issuer`                                     | `[oauth].issuer_url` matches the `issuer` in the discovery document.                                                |
-| `inactive` or `expired`                            | The token has expired or been revoked, or `introspection_client_id` is not allowed to introspect it. Sign in again. |
-| `introspection_failed`, logged as a warning        | The introspection client ID and secret, and the network and TLS connection from the server to PrivX.                |
-| Sign-in works, but tools fail with identity errors | `identity_claim_field`, `identity_mapping_rule`, and `[permissions].source_type`.                                   |
+| Symptom or log reason                              | What to check                                                                                                                           |
+| -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| Sign-in shows the PrivX main page                  | Setup A: `[oauth].dcr_stub_client_id` is set, see [above](#why-dcr_stub_client_id-is-required). Setup B: the client is privx-mcp-proxy. |
+| Startup fails: no `introspection_endpoint`         | `[oauth].issuer_url` points at the PrivX OIDC provider's discovery document.                                                            |
+| `missing_subject`                                  | The token was granted without `openid`. Add the scope and sign in again.                                                                |
+| `invalid_token` in setup B                         | The client sent the opaque access token. Use privx-mcp-proxy with `openid` in `[client].scopes`, or use setup A.                        |
+| `wrong_audience`                                   | `[oauth].audience` equals the client ID the MCP client signed in with. An ID token's `aud` is always the client ID.                     |
+| `wrong_issuer`                                     | `[oauth].issuer_url` matches the `issuer` in the discovery document.                                                                    |
+| `inactive` or `expired`                            | The token has expired or been revoked, or `introspection_client_id` is not allowed to introspect it. Sign in again.                     |
+| `introspection_failed`, logged as a warning        | The introspection client ID and secret, and the network and TLS connection from the server to PrivX.                                    |
+| Sign-in works, but tools fail with identity errors | `identity_claim_field`, `identity_mapping_rule`, and `[permissions].source_type`.                                                       |

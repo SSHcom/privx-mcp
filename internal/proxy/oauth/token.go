@@ -30,6 +30,7 @@ type tokenJSON struct {
 	AccessToken      string      `json:"access_token"`
 	TokenType        string      `json:"token_type"`
 	RefreshToken     string      `json:"refresh_token"`
+	IDToken          string      `json:"id_token"`
 	ExpiresIn        flexibleInt `json:"expires_in"`
 	Error            string      `json:"error"`
 	ErrorDescription string      `json:"error_description"`
@@ -220,9 +221,10 @@ func tokenRequest(
 	}
 
 	expiresAt := now.Add(time.Duration(int(parsed.ExpiresIn)) * time.Second).UTC()
+	bearer, expiresAt := selectBearer(grant, parsed.AccessToken, parsed.IDToken, expiresAt, now)
 
 	return store.Tokens{
-		AccessToken:  parsed.AccessToken,
+		AccessToken:  bearer,
 		TokenType:    tokenType,
 		RefreshToken: parsed.RefreshToken,
 		ExpiresAt:    expiresAt,

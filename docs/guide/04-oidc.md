@@ -35,7 +35,7 @@ If the IdP identifier differs from the PrivX username, bridge the difference wit
 
 Some MCP clients require Dynamic Client Registration when connecting over HTTP. Entra ID and Okta expose no DCR endpoint for this use case, so when a client demands it, configure `[oauth].dcr_stub_client_id` and `dcr_stub_client_secret` on the server. Static client credentials are simpler to operate, so use the stub only when needed.
 
-PrivX is an exception: always set `dcr_stub_client_id`, even with static client credentials. See [PrivX as the OIDC provider](../reference/oidc/privx.md#why-dcr_stub_client_id-is-required).
+PrivX is an exception: set `dcr_stub_client_id` even with static client credentials, unless every user connects through privx-mcp-proxy. See [PrivX as the OIDC provider](../reference/oidc/privx.md#why-dcr_stub_client_id-is-required).
 
 ## 6) Decide whether you need plain HTTP to the IdP
 

@@ -71,4 +71,4 @@ Some MCP clients only support Dynamic Client Registration (RFC 7591) and refuse 
 
 Providers that implement DCR natively, such as Keycloak with client registration enabled in the realm, do not need the stub.
 
-The [PrivX OIDC provider](privx.md#why-dcr_stub_client_id-is-required) needs `dcr_stub_client_id` for a different reason: it enables the proxied metadata that clients need to discover the PrivX endpoints. The secret can be left unset.
+The [PrivX OIDC provider](privx.md#why-dcr_stub_client_id-is-required) needs `dcr_stub_client_id` for a different reason: it enables the proxied metadata that clients need to discover the PrivX endpoints. The secret can be left unset. When every user connects through privx-mcp-proxy, PrivX needs neither the stub nor introspection, see [setup B](privx.md#setup-b-identify-users-with-privx-id-tokens).
