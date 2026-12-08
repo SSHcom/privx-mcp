@@ -10,17 +10,9 @@ From the repository root:
 task build
 ```
 
-That produces `bin/privx-mcp-server`.
+Press Enter at both prompts to build the MCP server for the local platform. That produces `bin/privx-mcp-server`.
 
-If you are cross-building, use one of:
-
-```bash
-task build:linux:amd64|amd64-musl
-task build:linux:arm64|arm64-musl
-task build:darwin:amd64
-task build:darwin:arm64
-task build:windows:amd64
-```
+If you are cross-building, pick the target platform at the second prompt (or All to build every platform).
 
 ## 2) Move the binary to the target host and install files
 
@@ -55,7 +47,7 @@ $EDITOR "$HOME/.privx-mcp/privx-mcp-config.toml"
 
 Configuration reference: [MCP server configuration](../../docs/reference/server/SERVER.md).
 
-Leave `log_file` unset (the default) so the server logs to stdout. *systemd* captures that in the user journal. If `log_file` is set, logs go to that file instead and will not appear as journal/syslog entries.
+Leave `log_file` unset (the default) so the server logs to stdout. _systemd_ captures that in the user journal. If `log_file` is set, logs go to that file instead and will not appear as journal/syslog entries.
 
 ## 3) Create the user service unit
 
@@ -86,7 +78,6 @@ WantedBy=default.target
 
 If you copied another binary in step 2 (for example `...-linux-arm64` or `...-musl`), change the binary name in `ExecStart` to match.
 
-
 | Option             | Value                  | Meaning                                                                                             |
 | ------------------ | ---------------------- | --------------------------------------------------------------------------------------------------- |
 | `Description`      | `PrivX MCP Server`     | Name shown by `systemctl status` and in the journal.                                                |
@@ -97,7 +88,6 @@ If you copied another binary in step 2 (for example `...-linux-arm64` or `...-mu
 | `Restart`          | `on-failure`           | Restart the server if it exits with an error or crashes, but not after a clean stop.                |
 | `RestartSec`       | `5`                    | Wait 5 seconds before restarting.                                                                   |
 | `WantedBy`         | `default.target`       | Start the service with your user session once it is enabled.                                        |
-
 
 The unit does not wait for the network. A user service cannot depend on system units such as `network-online.target`, so the server may start before the network is up, especially at boot with lingering enabled (see step 4). If the server then fails to start, for example because it cannot fetch the OIDC discovery document, `Restart=on-failure` retries every 5 seconds until the network is available. If you need a hard guarantee that the network is up first, install the unit as a system service in `/etc/systemd/system` with `User=` set and `After=network-online.target` and `Wants=network-online.target` added under `[Unit]`; this requires root.
 
@@ -113,8 +103,6 @@ A user service starts when you log in and stops when your last session ends. To 
 ```bash
 sudo loginctl enable-linger "$USER"
 ```
-
-
 
 ## 5) Verify and troubleshoot
 

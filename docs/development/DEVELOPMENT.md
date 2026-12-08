@@ -71,8 +71,7 @@ Routine jobs run through [Task](https://taskfile.dev/), which must be installed.
 
 | Task            | `task` command     | Under the hood                                                             |
 | --------------- | ------------------ | -------------------------------------------------------------------------- |
-| Build server    | `task build`       | `go build -o bin/privx-mcp-server ./cmd/privx-mcp-server`                  |
-| Build proxy     | `task build:proxy` | `go build -o bin/privx-mcp-proxy ./cmd/privx-mcp-proxy`                    |
+| Build           | `task build`       | `scripts/build.sh` (interactive, see [Building](#building))                |
 | Image (glibc)   | `task image:glibc` | `docker build -f deploy/docker/Dockerfile.glibc -t privx-mcp-server:dev .` |
 | Image (musl)    | `task image:musl`  | `docker build -f deploy/docker/Dockerfile.musl -t privx-mcp-server:dev .`  |
 | Test            | `task test`        | `go test ./...`                                                            |
@@ -88,19 +87,24 @@ The stdio proxy is covered in [stdio-proxy.md](stdio-proxy.md).
 - Binaries are written to `bin/`.
 - The Go toolchain is pinned via `GOTOOLCHAIN` in `Taskfile.yml`.
 
-Cross-platform server builds, each writing `bin/privx-mcp-server-<target>`:
+`task build` runs [scripts/build.sh](../../scripts/build.sh), which asks what to build and for which platform. Each question is a numbered menu: type a number and press Enter, or just press Enter to take the default. Pressing Enter twice builds the MCP server for the local platform. The script can also be run directly with `scripts/build.sh`.
 
-| Task                          | CGO | Notes                                       |
-| ----------------------------- | --- | ------------------------------------------- |
-| `task build:linux:amd64`      | on  |                                             |
-| `task build:linux:arm64`      | on  | Needs an ARM64 cross C compiler (see below) |
-| `task build:linux:amd64-musl` | off | Static; runs on musl systems such as Alpine |
-| `task build:linux:arm64-musl` | off | Static; no ARM64 C toolchain needed         |
-| `task build:darwin:amd64`     | on  |                                             |
-| `task build:darwin:arm64`     | on  |                                             |
-| `task build:windows:amd64`    | on  | Output has `.exe` suffix                    |
+1. What to build: MCP server (default) or MCP proxy.
+2. Target platform: local (default), one of the platforms below, or All. All builds every platform, continues past failures, and prints a summary.
 
-`build:linux:arm64` uses `aarch64-linux-gnu-gcc` by default (override with `CC_ARM64`). Build it on Linux, natively or in a Linux container. Required packages:
+A local build writes `bin/<name>`; any other platform writes `bin/<name>-<target>`, where `<name>` is `privx-mcp-server` or `privx-mcp-proxy`.
+
+| Platform                | CGO | Output suffix       | Notes                                       |
+| ----------------------- | --- | ------------------- | ------------------------------------------- |
+| linux/amd64             | on  | `linux-amd64`       |                                             |
+| linux/arm64             | on  | `linux-arm64`       | Needs an ARM64 cross C compiler (see below) |
+| linux/amd64 musl        | off | `linux-amd64-musl`  | Static; runs on musl systems such as Alpine |
+| linux/arm64 musl        | off | `linux-arm64-musl`  | Static; no ARM64 C toolchain needed         |
+| darwin/amd64            | on  | `darwin-amd64`      |                                             |
+| darwin/arm64            | on  | `darwin-arm64`      |                                             |
+| windows/amd64           | on  | `windows-amd64.exe` |                                             |
+
+The linux/arm64 build uses `aarch64-linux-gnu-gcc` by default (override with `CC_ARM64`). Build it on Linux, natively or in a Linux container. Required packages:
 
 - Debian/Ubuntu: `gcc-aarch64-linux-gnu libc6-dev-arm64-cross`
 - Arch Linux: `aarch64-linux-gnu-gcc aarch64-linux-gnu-glibc`

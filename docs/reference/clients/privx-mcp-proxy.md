@@ -51,8 +51,10 @@ Web origins and CORS settings only matter if the browser hits CORS on the token 
 Without a distributed binary, build it from the repository root:
 
 ```bash
-task build:proxy
+task build
 ```
+
+Choose "MCP proxy" at the first prompt and press Enter at the platform prompt to build for your local platform.
 
 This creates `bin/privx-mcp-proxy`. Use its absolute path when configuring your MCP client.
 
