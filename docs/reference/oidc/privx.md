@@ -59,14 +59,12 @@ After sign-in, an OIDC provider returns an ID token and an access token to the M
 PrivX's ID token is a JWT, but its access token is [opaque](OIDC.md#opaque-access-tokens): a string the server cannot read. The server checks it by asking PrivX through introspection. That leaves two ways to set things up:
 
 - **A:** Configure introspection.
-- **B:** Use [privx-mcp-proxy](../clients/privx-mcp-proxy.md#which-token-the-proxy-sends). It detects the opaque access token and sends the ID token instead, which the server checks with JWKS, as with providers that issue JWT access tokens.
+- **B:** Use [privx-mcp-proxy](../clients/privx-mcp-proxy.md#which-token-the-proxy-sends) – It detects the opaque access token and sends the ID token instead, which the server checks with JWKS, as with providers that issue JWT access tokens.
 
 | Setup                                                                      | MCP clients                                      | Server verifies                                   | Server settings                                   |
 | -------------------------------------------------------------------------- | ------------------------------------------------ | ------------------------------------------------- | ------------------------------------------------- |
 | [A: any MCP client](#setup-a-identify-users-with-privx-with-introspection) | Cursor, Claude, and others, and the proxy        | Access tokens by introspection, ID tokens by JWKS | `introspection_client_*` and `dcr_stub_client_id` |
 | [B: privx-mcp-proxy only](#setup-b-identify-users-with-privx-id-tokens)    | [privx-mcp-proxy](../clients/privx-mcp-proxy.md) | ID tokens by JWKS                                 | Neither                                           |
-
-Setup B has no proxy settings on the server. The proxy runs on the user's machine as the MCP client, and the server does not know it is there. The server only verifies the JWTs it receives with JWKS, as it does with any provider that issues JWT access tokens. Without introspection it rejects the opaque access tokens other MCP clients send.
 
 ## Setup A: Identify users with PrivX with introspection
 
@@ -141,7 +139,11 @@ For privx-mcp-proxy, use the `[client]` section [of setup B](#proxy-configuratio
 
 ## Setup B: Identify users with PrivX ID tokens
 
-Use this setup when every user connects through [privx-mcp-proxy](../clients/privx-mcp-proxy.md). The server needs neither introspection nor the DCR stub, so it makes no introspection calls to PrivX and does not expose `/register`. The `[oauth]` settings are the ones any JWT provider needs.
+Use this setup when every user connects through [privx-mcp-proxy](../clients/privx-mcp-proxy.md).
+
+**This setup requires privx-mcp-proxy.** Other MCP clients, such as Cursor and Claude, cannot connect to the server directly, because they send PrivX's opaque access token, which the server can only verify with introspection. They can still reach the server if they run privx-mcp-proxy as a local MCP server. If any user needs to connect with another client, use [setup A](#setup-a-identify-users-with-privx-with-introspection).
+
+The server needs neither introspection nor the DCR stub, so it makes no introspection calls to PrivX and does not expose `/register`. The `[oauth]` settings are the ones any JWT provider needs.
 
 ### Server configuration
 
@@ -166,7 +168,7 @@ source_type = "LOCAL"
 
 Configure `[server]` and `[privx_auth]` as for any other provider, see [Configure the server](../../guide/03-configure.md).
 
-Without the introspection settings, the server verifies every bearer token as a JWT. A client that sends the opaque PrivX access token, such as Cursor or Claude, is rejected with `invalid_token`.
+Without the introspection settings, the server verifies every bearer token as a JWT. This is why other MCP clients are rejected with `invalid_token`.
 
 ### Proxy configuration
 
@@ -190,14 +192,14 @@ A verified ID token stays valid until its `exp`, one hour after it was issued, e
 
 Set `[server].log_level = "debug"` to see why a token was rejected. For opaque access tokens the server logs `opaque token rejected` with a `reason`, the token's `client_id` and `scope`, and the names of the returned claims. For JWTs, including the ID tokens the proxy sends, it logs `token verification failed` with a `reason`.
 
-| Symptom or log reason                              | What to check                                                                                                                           |
-| -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| Sign-in shows the PrivX main page                  | Setup A: `[oauth].dcr_stub_client_id` is set, see [above](#why-dcr_stub_client_id-is-required). Setup B: the client is privx-mcp-proxy. |
-| Startup fails: no `introspection_endpoint`         | `[oauth].issuer_url` points at the PrivX OIDC provider's discovery document.                                                            |
-| `missing_subject`                                  | The token was granted without `openid`. Add the scope and sign in again.                                                                |
-| `invalid_token` in setup B                         | The client sent the opaque access token. Use privx-mcp-proxy with `openid` in `[client].scopes`, or use setup A.                        |
-| `wrong_audience`                                   | `[oauth].audience` equals the client ID the MCP client signed in with. An ID token's `aud` is always the client ID.                     |
-| `wrong_issuer`                                     | `[oauth].issuer_url` matches the `issuer` in the discovery document.                                                                    |
-| `inactive` or `expired`                            | The token has expired or been revoked, or `introspection_client_id` is not allowed to introspect it. Sign in again.                     |
-| `introspection_failed`, logged as a warning        | The introspection client ID and secret, and the network and TLS connection from the server to PrivX.                                    |
-| Sign-in works, but tools fail with identity errors | `identity_claim_field`, `identity_mapping_rule`, and `[permissions].source_type`.                                                       |
+| Symptom or log reason                              | What to check                                                                                                                               |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| Sign-in shows the PrivX main page                  | Setup A: `[oauth].dcr_stub_client_id` is set.Setup B: the client is privx-mcp-proxy.                                                       |
+| Startup fails: no `introspection_endpoint`         | `[oauth].issuer_url` points at the PrivX OIDC provider's discovery document.                                                                |
+| `missing_subject`                                  | The token was granted without `openid`. Add the scope to the client config and sign in again.                                               |
+| `invalid_token` in setup B                         | The client sent the opaque access token. Use privx-mcp-proxy with `openid` in `[client].scopes` (in the proxy config file), or use setup A. |
+| `wrong_audience`                                   | `[oauth].audience` equals the client ID the MCP client signed in with. An ID token's `aud` is always the client ID.                         |
+| `wrong_issuer`                                     | `[oauth].issuer_url` matches the `issuer` in the discovery document.                                                                        |
+| `inactive` or `expired`                            | The token has expired or been revoked, or `introspection_client_id` is not allowed to introspect it. Sign in again.                         |
+| `introspection_failed`, logged as a warning        | The introspection client ID and secret, and the network and TLS connection from the server to PrivX.                                        |
+| Sign-in works, but tools fail with identity errors | Check that `[oauth].identity_claim_field` and`[permissions].source_type` are correct.                                                       |

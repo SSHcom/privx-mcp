@@ -32,7 +32,7 @@ Parameter reference: [MCP server configuration](../server/SERVER.md#oauth).
 
 Some providers, such as the PrivX OIDC provider, issue opaque access tokens instead of JWTs. The server cannot verify those with JWKS. Set `[oauth].introspection_client_id` and `[oauth].introspection_client_secret` to verify them at the provider's token introspection endpoint ([RFC 7662](https://www.rfc-editor.org/rfc/rfc7662)), which the server reads from the discovery document at startup. Startup fails if the provider does not advertise `introspection_endpoint`.
 
-The server chooses per token. A bearer token with three dot-separated parts is verified as a JWT with JWKS, as before. Any other token is sent to the introspection endpoint. Without the introspection settings, every token is verified as a JWT.
+With the introspection settings in place, the server accepts both kinds of token and looks at each incoming bearer token to decide how to verify it. A token with three dot-separated parts has the shape of a JWT and is verified with JWKS. Any other token is treated as opaque and sent to the introspection endpoint. Without the introspection settings, every token is verified as a JWT.
 
 An opaque token is accepted when the introspection response meets all of these:
 
@@ -71,4 +71,6 @@ Some MCP clients only support Dynamic Client Registration (RFC 7591) and refuse 
 
 Providers that implement DCR natively, such as Keycloak with client registration enabled in the realm, do not need the stub.
 
-The [PrivX OIDC provider](privx.md#why-dcr_stub_client_id-is-required) needs `dcr_stub_client_id` for a different reason: it enables the proxied metadata that clients need to discover the PrivX endpoints. The secret can be left unset. When every user connects through privx-mcp-proxy, PrivX needs neither the stub nor introspection, see [setup B](privx.md#setup-b-identify-users-with-privx-id-tokens).
+> **Note**
+>
+> The [PrivX OIDC provider](privx.md#why-dcr_stub_client_id-is-required) needs `dcr_stub_client_id` for a different reason: it enables the proxied metadata that clients need to discover the PrivX endpoints. The secret can be left unset. When every user connects through privx-mcp-proxy, PrivX needs neither the stub nor introspection.
