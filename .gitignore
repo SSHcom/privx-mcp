@@ -1,6 +1,4 @@
 # Go build output
-/privx-mcp-server
-/privx-mcp-proxy
 /bin
 *.exe
 *.exe~
@@ -28,17 +26,14 @@ Thumbs.db
 
 # Environment / secrets
 .env
-*.pem
-*.pem2
-*.key
-deploy/k8s/secret.yaml
+*.pem*
 
 # Vendor (if not committed)
 # vendor/
 
-privx-mcp-proxy.*
-privx-mcp-config.*
-privx-mcp-config-m2m*
+privx-mcp-*
+!privx-mcp-config-example.toml
+!privx-mcp-proxy-example.toml
 
 # Agent files
 .agents/

@@ -688,3 +688,70 @@ func TestJWKSTokenVerifier_CachesKeys(t *testing.T) {
 		t.Errorf("expected JWKS to be fetched only once (during init), but it was fetched %d times total", fetchCount)
 	}
 }
+
+// TestJWKSTokenVerifier_PrivXIDToken checks that an ID token shaped like the
+// ones the PrivX OIDC provider issues passes JWKS verification. privx-mcp-proxy
+// sends it as the bearer token when the PrivX access token is opaque.
+func TestJWKSTokenVerifier_PrivXIDToken(t *testing.T) {
+	privateKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatalf("failed to generate RSA key: %v", err)
+	}
+
+	kid := "3114793f-23ae-4ab6-6abd-630ba58d2700"
+	issuer := "https://privx.example.com/oidc/" + kid + "/"
+	clientID := "47e6d677-2ad8-443c-4395-890081a06e54"
+
+	jwksServer := testJWKSServer(t, &privateKey.PublicKey, kid)
+
+	verifier, err := NewJWKSTokenVerifier(JWKSTokenVerifierConfig{
+		JWKSURI:          jwksServer.URL,
+		ExpectedIssuer:   issuer,
+		ExpectedAudience: clientID,
+		CacheTTL:         5 * time.Minute,
+	})
+	if err != nil {
+		t.Fatalf("failed to create verifier: %v", err)
+	}
+	defer verifier.Close()
+
+	now := time.Now()
+	claims := jwt.MapClaims{
+		"at_hash":               "x",
+		"aud":                   []string{clientID},
+		"azp":                   clientID,
+		"c_hash":                "y",
+		"client_id":             clientID,
+		"email":                 "mcp.user@test.com",
+		"email_verified":        true,
+		"exp":                   jwt.NewNumericDate(now.Add(time.Hour)),
+		"iat":                   jwt.NewNumericDate(now),
+		"iss":                   issuer,
+		"locale":                nil,
+		"name":                  "MCP User",
+		"phone_number_verified": true,
+		"preferred_username":    "mcp.user@test.com",
+		"privx_roles":           []string{"rw-mcp-test-role", "privx-user"},
+		"sub":                   "940fbaa7-93d0-489f-6793-1110f1b5377e",
+	}
+	token := signToken(t, privateKey, kid, claims)
+
+	if !looksLikeJWT(token) {
+		t.Fatal("PrivX ID token must route to the JWKS verifier")
+	}
+
+	got, err := verifier.Verify(context.Background(), token)
+	if err != nil {
+		t.Fatalf("expected PrivX ID token to be accepted, got error: %v", err)
+	}
+
+	if got.Subject != "940fbaa7-93d0-489f-6793-1110f1b5377e" {
+		t.Errorf("subject = %q", got.Subject)
+	}
+	if got.UPN != "mcp.user@test.com" {
+		t.Errorf("UPN = %q", got.UPN)
+	}
+	if got.RawClaims["preferred_username"] != "mcp.user@test.com" {
+		t.Errorf("raw preferred_username = %v", got.RawClaims["preferred_username"])
+	}
+}

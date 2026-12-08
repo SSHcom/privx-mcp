@@ -13,7 +13,6 @@ metadata:
 data:
   # [server]
   SERVER_NAME: "privx-mcp-server"
-  SERVER_VERSION: "dev"
   # Public HTTPS URL clients reach the server on. TLS is terminated at the
   # Ingress, so this is the Ingress host, and the server itself listens plain
   # HTTP on SERVER_LISTEN_ADDR below. Must match the Ingress host and the

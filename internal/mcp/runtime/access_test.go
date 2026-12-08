@@ -66,7 +66,7 @@ func newCoreForPermissionsTest(t *testing.T, identity *oauth.IdentityClaims) *Co
 	})
 
 	return NewCore(
-		config.ServerConfig{Name: "test", Version: "test"},
+		config.ServerConfig{Name: "test"},
 		stubAuth{authCtx: &auth.AuthContext{Username: "alice"}},
 		reg,
 		NewPermissionEngine(),
@@ -187,7 +187,7 @@ func TestToolFilter_RateLimitStopsDirectorySearch(t *testing.T) {
 
 	limiter := session.NewRateLimiter(60, 2, 0)
 	core := NewCore(
-		config.ServerConfig{Name: "test", Version: "test"},
+		config.ServerConfig{Name: "test"},
 		stubAuth{authCtx: &auth.AuthContext{Username: "alice"}},
 		reg,
 		&PermissionEngine{userAPI: api, sourceType: "AD"},
@@ -196,8 +196,8 @@ func TestToolFilter_RateLimitStopsDirectorySearch(t *testing.T) {
 	)
 
 	for i := 0; i < 2; i++ {
-		session := connectMemoryClient(t, core.Server())
-		listed, err := session.ListTools(context.Background(), nil)
+		client := connectMemoryClient(t, core.Server())
+		listed, err := client.ListTools(context.Background(), nil)
 		if err != nil {
 			t.Fatalf("list %d: %v", i+1, err)
 		}
@@ -261,7 +261,7 @@ func TestAuthMiddleware_RateLimitExceeded(t *testing.T) {
 		sourceType: "AD",
 	}
 	core := NewCore(
-		config.ServerConfig{Name: "test", Version: "test"},
+		config.ServerConfig{Name: "test"},
 		stubAuth{authCtx: &auth.AuthContext{Username: "alice"}, calls: &authCalls},
 		reg,
 		pe,
@@ -348,7 +348,7 @@ func TestAuthMiddleware_RejectsChangedIssuerSubject(t *testing.T) {
 	pe.sessionBaseURL = "https://privx.example.com"
 
 	core := NewCore(
-		config.ServerConfig{Name: "test", Version: "test"},
+		config.ServerConfig{Name: "test"},
 		stubAuth{authCtx: &auth.AuthContext{Username: "alice"}},
 		reg,
 		pe,
@@ -422,7 +422,7 @@ func TestAuthMiddleware_PopulatesActiveRolesOnAuthContext(t *testing.T) {
 	})
 
 	core := NewCore(
-		config.ServerConfig{Name: "test", Version: "test"},
+		config.ServerConfig{Name: "test"},
 		stubAuth{authCtx: &auth.AuthContext{Username: "alice"}},
 		reg,
 		pe,
@@ -476,7 +476,7 @@ func TestAuthMiddleware_AuthenticatedToolDeniesWhenResolveFails(t *testing.T) {
 	})
 
 	core := NewCore(
-		config.ServerConfig{Name: "test", Version: "test"},
+		config.ServerConfig{Name: "test"},
 		stubAuth{authCtx: &auth.AuthContext{Username: "alice"}},
 		reg,
 		NewPermissionEngine(), // no userAPI → resolve fails
@@ -552,7 +552,7 @@ func TestAuthMiddleware_DeniesWhenConnectorUserDiffersFromResolvedUser(t *testin
 	})
 
 	core := NewCore(
-		config.ServerConfig{Name: "test", Version: "test"},
+		config.ServerConfig{Name: "test"},
 		stubAuth{authCtx: &auth.AuthContext{Username: "alice", Connector: fake}},
 		reg,
 		pe,
@@ -611,7 +611,7 @@ func TestAuthMiddleware_UsesCachedConnectorUserIDWhenResolvedUserMatches(t *test
 	})
 
 	core := NewCore(
-		config.ServerConfig{Name: "test", Version: "test"},
+		config.ServerConfig{Name: "test"},
 		stubAuth{authCtx: &auth.AuthContext{Username: "alice", Connector: fake}},
 		reg,
 		pe,
@@ -685,7 +685,7 @@ func TestToolFilter_HidesScopedToolsWithoutIdentity(t *testing.T) {
 	})
 
 	core := NewCore(
-		config.ServerConfig{Name: "test", Version: "test"},
+		config.ServerConfig{Name: "test"},
 		stubAuth{authCtx: &auth.AuthContext{Username: "alice"}},
 		reg,
 		NewPermissionEngine(),
@@ -763,7 +763,7 @@ func TestToolFilter_ResolvesPrivXContextOnce(t *testing.T) {
 	})
 
 	core := NewCore(
-		config.ServerConfig{Name: "test", Version: "test"},
+		config.ServerConfig{Name: "test"},
 		stubAuth{authCtx: &auth.AuthContext{Username: "alice"}},
 		reg,
 		pe,
@@ -800,7 +800,7 @@ func TestToolFilter_ShowsAuthenticatedScope(t *testing.T) {
 
 	identity := &oauth.IdentityClaims{Subject: "user", Email: "alice@example.com"}
 	core := NewCore(
-		config.ServerConfig{Name: "test", Version: "test"},
+		config.ServerConfig{Name: "test"},
 		stubAuth{authCtx: &auth.AuthContext{Username: "alice"}},
 		reg,
 		NewPermissionEngine(),
@@ -818,7 +818,7 @@ func TestToolFilter_ShowsAuthenticatedScope(t *testing.T) {
 
 	// Without identity: authenticated-scope tool is hidden.
 	core2 := NewCore(
-		config.ServerConfig{Name: "test", Version: "test"},
+		config.ServerConfig{Name: "test"},
 		stubAuth{authCtx: &auth.AuthContext{Username: "alice"}},
 		reg,
 		NewPermissionEngine(),
@@ -869,7 +869,7 @@ func TestAuthMiddleware_AllowsAfterOnDenyRefresh(t *testing.T) {
 	})
 
 	core := NewCore(
-		config.ServerConfig{Name: "test", Version: "test"},
+		config.ServerConfig{Name: "test"},
 		stubAuth{authCtx: &auth.AuthContext{Username: "alice"}},
 		reg,
 		pe,
@@ -935,7 +935,7 @@ func TestAuthMiddleware_CooldownSkipDoesNotNotify(t *testing.T) {
 	})
 
 	core := NewCore(
-		config.ServerConfig{Name: "test", Version: "test"},
+		config.ServerConfig{Name: "test"},
 		stubAuth{authCtx: &auth.AuthContext{Username: "alice"}},
 		reg,
 		pe,
@@ -1015,7 +1015,7 @@ func TestAuthMiddleware_RolesChangedReturnsRestartJSON(t *testing.T) {
 	})
 
 	core := NewCore(
-		config.ServerConfig{Name: "test", Version: "test"},
+		config.ServerConfig{Name: "test"},
 		stubAuth{authCtx: &auth.AuthContext{Username: "alice"}},
 		reg,
 		pe,
@@ -1099,7 +1099,7 @@ func TestAuthMiddleware_CacheMissDenyReturnsRestartJSON(t *testing.T) {
 	})
 
 	core := NewCore(
-		config.ServerConfig{Name: "test", Version: "test"},
+		config.ServerConfig{Name: "test"},
 		stubAuth{authCtx: &auth.AuthContext{Username: "alice"}},
 		reg,
 		pe,

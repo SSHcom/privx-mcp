@@ -40,6 +40,8 @@ The proxy requires an IdP client with:
 - either `client_secret_post` or `client_secret_basic` authentication
 - a token audience matching `[oauth].audience` on the server (with Keycloak, add an [audience mapper](../oidc/keycloak.md#audience-mapper))
 
+With an IdP that issues opaque access tokens, such as PrivX, the client must also request `openid` so the token response carries an ID token. See [Which token the proxy sends](#which-token-the-proxy-sends).
+
 Public clients and DCR are not implemented, so `client_id` and `client_secret` are both required.
 
 Web origins and CORS settings only matter if the browser hits CORS on the token endpoint from the callback origin, for example `http://localhost:3334`.
@@ -49,8 +51,10 @@ Web origins and CORS settings only matter if the browser hits CORS on the token 
 Without a distributed binary, build it from the repository root:
 
 ```bash
-task build:proxy
+task build
 ```
+
+Choose "MCP proxy" at the first prompt and press Enter at the platform prompt to build for your local platform.
 
 This creates `bin/privx-mcp-proxy`. Use its absolute path when configuring your MCP client.
 
@@ -165,6 +169,18 @@ To sign in on every launch, keep the flag in the client args:
 ```json
 "args": ["--reset-session", "/absolute/path/to/privx-mcp-proxy.toml"]
 ```
+
+## Which token the proxy sends
+
+The proxy chooses the bearer token from each token response, after login and after every refresh. There is no setting:
+
+1. If `access_token` is a JWT (three dot-separated parts), the proxy sends it. This is the case with Keycloak, Entra ID, and similar providers.
+2. Otherwise, if the response has an `id_token` that is a JWT with an `exp` in the future, the proxy sends the ID token. This is the PrivX case: the access token is opaque, and the server can verify the ID token locally with JWKS instead of calling the introspection endpoint. The proxy refreshes at the earlier of the access token's `expires_in` and the ID token's `exp`.
+3. Otherwise, the proxy sends the opaque access token, and the server verifies it through [introspection](../oidc/OIDC.md#opaque-access-tokens).
+
+The proxy logs the choice and the reason as `oauth bearer token selected`, never the token itself.
+
+OIDC intends the ID token for the client that signed in, and the access token for APIs. Sending the ID token as a bearer token departs from that. It is a deliberate choice between this proxy and the MCP server, used only when the access token cannot be verified locally. The ID token's `aud` is always the client ID, so the server accepts it only when `[oauth].audience` is that client ID, as in the [PrivX setup](../oidc/privx.md). Other MCP clients send the access token, so the server needs the introspection settings when they connect too. With PrivX, a server used only through this proxy needs neither introspection nor the DCR stub, see [setup B](../oidc/privx.md#setup-b-identify-users-with-privx-id-tokens).
 
 ## Logs
 

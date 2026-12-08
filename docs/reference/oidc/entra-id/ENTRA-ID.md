@@ -110,7 +110,6 @@ Clients derive the token scope `{resource}/.default` from the advertised `resour
 ```toml
 [server]
 name = "privx-mcp-server"
-version = "dev"
 public_url = "https://example-mcp.demo.net:8181"
 tls_cert_file = "/path/to/mcp-tls-cert.pem"
 tls_key_file = "/path/to/mcp-tls-key.pem"

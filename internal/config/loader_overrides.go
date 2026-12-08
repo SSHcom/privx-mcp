@@ -17,10 +17,6 @@ func applyEnvOverrides(cfg *Config) error {
 		cfg.Server.Name = v
 	}
 
-	if v := os.Getenv("SERVER_VERSION"); v != "" {
-		cfg.Server.Version = v
-	}
-
 	if v := os.Getenv("SERVER_PUBLIC_URL"); v != "" {
 		cfg.Server.PublicURL = v
 	}
@@ -232,6 +228,14 @@ func applyEnvOverrides(cfg *Config) error {
 
 	if v := os.Getenv("OAUTH_DCR_STUB_CLIENT_SECRET"); v != "" {
 		cfg.OAuth.DCRStubClientSecret = v
+	}
+
+	if v := os.Getenv("OAUTH_INTROSPECTION_CLIENT_ID"); v != "" {
+		cfg.OAuth.IntrospectionClientID = strings.TrimSpace(v)
+	}
+
+	if v := os.Getenv("OAUTH_INTROSPECTION_CLIENT_SECRET"); v != "" {
+		cfg.OAuth.IntrospectionClientSecret = v
 	}
 
 	if err := parseDurationIfSet(

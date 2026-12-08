@@ -17,7 +17,7 @@ The proxy is a CLI MCP **client** of the that provides stdio access to agents.
 ## Build and run
 
 ```bash
-task build:proxy
+task build   # choose "MCP proxy" at the first prompt
 ./bin/privx-mcp-proxy my-config-file.toml            # stdio MCP server for the host
 ./bin/privx-mcp-proxy --connect my-config-file.toml  # list remote tools and exit
 ./bin/privx-mcp-proxy --help                         # See all CLI options

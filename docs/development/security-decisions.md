@@ -9,6 +9,31 @@ Product behaviour we inspected and chose not to change. Scanners read this befor
 
 Each entry has a one-line summary, then **Behaviour**, **Accepted because**, and **Revisit if**.
 
+## privx-mcp-proxy sends the PrivX ID token as the bearer token
+
+- Date: 2026-12-07
+- Path: `internal/proxy/oauth/bearer.go`, `internal/auth/oauth/verifier.go`
+
+When the access token is opaque, the proxy sends the provider's ID token instead, and the server verifies it like a JWT access token.
+
+**Behaviour:**
+
+- The proxy sends `access_token` when it is a JWT. Otherwise it sends `id_token` when that is a JWT with a future `exp`, and otherwise the opaque access token. It refreshes at the earlier of `expires_in` and the ID token's `exp`.
+- The server does not tell ID tokens from access tokens. `JWKSTokenVerifier` checks signature, `exp`, `iss`, and `aud` against `[oauth].audience`, and requires `sub`. It does not check `typ`.
+- A verified ID token is accepted until its own `exp` (one hour with PrivX), even when the session is revoked at PrivX before then. Introspected access tokens stop working within the 60-second cache.
+
+**Accepted because:**
+
+- An ID token's `aud` is the client ID, so only ID tokens issued to the client named in `[oauth].audience` pass. ID tokens PrivX issues to other relying parties (Jenkins, GitLab) carry their own client ID and are rejected with `wrong_audience`.
+- With Keycloak and Entra ID, `[oauth].audience` is the API audience, not a client ID, so their ID tokens are rejected. Those providers issue JWT access tokens, and the proxy sends those.
+- Local JWKS verification removes one PrivX round trip per uncached token.
+
+**Revisit if:**
+
+- PrivX issues JWT access tokens, or the PrivX ID token lifetime becomes much longer than one hour.
+- `[oauth].audience` must name something other than the client ID with PrivX.
+- Several unrelated applications share one PrivX OIDC client.
+
 ## A cache miss searches the whole PrivX user directory
 
 - Date: 2026-11-10

@@ -27,6 +27,8 @@ const (
 var ErrNotFound = errors.New("tokens not found")
 
 // Tokens is the on-disk OAuth token set. RefreshToken is omitted when empty.
+// AccessToken is the bearer token sent to the MCP server: the provider's
+// access token, or its ID token when the access token is opaque.
 type Tokens struct {
 	AccessToken  string    `json:"access_token"`
 	TokenType    string    `json:"token_type,omitempty"`

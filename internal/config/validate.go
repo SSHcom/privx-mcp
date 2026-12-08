@@ -184,6 +184,10 @@ func validate(cfg *Config) error {
 		if err := validateOAuthHTTPURLs(cfg); err != nil {
 			return err
 		}
+
+		if (cfg.OAuth.IntrospectionClientID == "") != (cfg.OAuth.IntrospectionClientSecret == "") {
+			return fmt.Errorf("oauth.introspection_client_id and oauth.introspection_client_secret must be set together")
+		}
 	case "m2m":
 		if len(cfg.Server.M2MIdentityMapper) == 0 {
 			return fmt.Errorf("server.m2m_identity_mapper is required when server.auth_mode is m2m")
@@ -274,6 +278,14 @@ func oauthFieldsSetInM2M(cfg *Config) error {
 
 	if cfg.OAuth.DCRStubClientSecret != "" {
 		set = append(set, "oauth.dcr_stub_client_secret")
+	}
+
+	if cfg.OAuth.IntrospectionClientID != "" {
+		set = append(set, "oauth.introspection_client_id")
+	}
+
+	if cfg.OAuth.IntrospectionClientSecret != "" {
+		set = append(set, "oauth.introspection_client_secret")
 	}
 
 	if len(set) == 0 {

@@ -21,6 +21,8 @@ func TestApplyOAuthEnvOverrides(t *testing.T) {
 	t.Setenv("OAUTH_AUDIENCE", "api://mcp-audience")
 	t.Setenv("OAUTH_DCR_STUB_CLIENT_ID", "dcr-client-id")
 	t.Setenv("OAUTH_DCR_STUB_CLIENT_SECRET", "dcr-client-secret")
+	t.Setenv("OAUTH_INTROSPECTION_CLIENT_ID", " intro-client ")
+	t.Setenv("OAUTH_INTROSPECTION_CLIENT_SECRET", "intro-secret")
 
 	cfg := &Config{}
 	if err := applyEnvOverrides(cfg); err != nil {
@@ -69,10 +71,16 @@ func TestApplyOAuthEnvOverrides(t *testing.T) {
 	if cfg.OAuth.DCRStubClientSecret != "dcr-client-secret" {
 		t.Fatalf("dcr client secret mismatch: %q", cfg.OAuth.DCRStubClientSecret)
 	}
+	if cfg.OAuth.IntrospectionClientID != "intro-client" {
+		t.Fatalf("introspection client id mismatch: %q", cfg.OAuth.IntrospectionClientID)
+	}
+	if cfg.OAuth.IntrospectionClientSecret != "intro-secret" {
+		t.Fatalf("introspection client secret mismatch: %q", cfg.OAuth.IntrospectionClientSecret)
+	}
 }
 
 func TestApplyOAuthScopesTrimsEntries(t *testing.T) {
-	t.Setenv("OAUTH_SCOPES", " openid, ,profile ,email ")
+	t.Setenv("OAUTH_SCOPES", " openid,profile ,email ")
 
 	cfg := &Config{}
 	if err := applyEnvOverrides(cfg); err != nil {
@@ -81,6 +89,16 @@ func TestApplyOAuthScopesTrimsEntries(t *testing.T) {
 
 	if len(cfg.OAuth.Scopes) != 3 || cfg.OAuth.Scopes[0] != "openid" || cfg.OAuth.Scopes[1] != "profile" || cfg.OAuth.Scopes[2] != "email" {
 		t.Fatalf("scopes = %v", cfg.OAuth.Scopes)
+	}
+}
+
+func TestApplyOAuthScopesEnvRejectsBlank(t *testing.T) {
+	t.Setenv("OAUTH_SCOPES", "openid, ,profile")
+
+	cfg := &Config{}
+	err := applyEnvOverrides(cfg)
+	if err == nil || !strings.Contains(err.Error(), "oauth.scopes contains a blank entry") {
+		t.Fatalf("error = %v", err)
 	}
 }
 

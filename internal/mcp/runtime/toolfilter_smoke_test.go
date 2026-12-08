@@ -85,7 +85,7 @@ func TestNewCore_WiresToolFilterOnListTools(t *testing.T) {
 	})
 
 	core := NewCore(
-		config.ServerConfig{Name: "test", Version: "0.0.0"},
+		config.ServerConfig{Name: "test"},
 		stubAuth{authCtx: &auth.AuthContext{Username: "alice"}},
 		reg,
 		NewPermissionEngine(),
@@ -112,7 +112,7 @@ func TestNewCore_WiresToolFilterOnListTools(t *testing.T) {
 
 func TestNewCore_AdvertisesToolsListChanged(t *testing.T) {
 	core := NewCore(
-		config.ServerConfig{Name: "test", Version: "0.0.0"},
+		config.ServerConfig{Name: "test"},
 		stubAuth{authCtx: &auth.AuthContext{Username: "alice"}},
 		registry.NewRegistry(),
 		NewPermissionEngine(),
