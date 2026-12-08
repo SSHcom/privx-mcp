@@ -42,6 +42,10 @@ Notes on the fields:
 | Allowed Redirect URIs    | Add the redirect URI of each MCP client.                                                                                                                                                                 |
 | Attribute Mapping        | Set to `identifier=preferred_username`, and set `[oauth].identity_claim_field` to `preferred_username`.                                                                                                  |
 
+## Sign in on the PrivX login page
+
+The PrivX sign-in page may offer several login options, such as Entra or Okta, in addition to a local login with user name and password. With the MCP client and PrivX OIDC combination, only the local login (user name and password) works at the moment. Use a local PrivX user when signing in from an MCP client.
+
 ## Check validity of the issuer URL
 
 The auto-generated issuer URL has the form `https://<privx-host>/oidc/<id>/`. Check it by fetching the discovery document:
@@ -194,7 +198,7 @@ Set `[server].log_level = "debug"` to see why a token was rejected. For opaque a
 
 | Symptom or log reason                              | What to check                                                                                                                               |
 | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| Sign-in shows the PrivX main page                  | Setup A: `[oauth].dcr_stub_client_id` is set.Setup B: the client is privx-mcp-proxy.                                                       |
+| Sign-in shows the PrivX main page                  | Setup A: `[oauth].dcr_stub_client_id` is set.Setup B: the client is privx-mcp-proxy.                                                        |
 | Startup fails: no `introspection_endpoint`         | `[oauth].issuer_url` points at the PrivX OIDC provider's discovery document.                                                                |
 | `missing_subject`                                  | The token was granted without `openid`. Add the scope to the client config and sign in again.                                               |
 | `invalid_token` in setup B                         | The client sent the opaque access token. Use privx-mcp-proxy with `openid` in `[client].scopes` (in the proxy config file), or use setup A. |
