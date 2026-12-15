@@ -5,6 +5,8 @@ import (
 	"net"
 	"net/url"
 	"strings"
+
+	"github.com/pmsshintegration/privx-mcp/internal/service/spiffe"
 )
 
 func validate(cfg *Config) error {
@@ -55,6 +57,48 @@ func validate(cfg *Config) error {
 		default:
 			return fmt.Errorf("client.token_endpoint_auth_method must be client_secret_post or client_secret_basic when a confidential client is configured")
 		}
+	}
+
+	switch cfg.AuthMode {
+	case "oauth":
+		if cfg.hasSPIFFE {
+			return fmt.Errorf("[spiffe] must be absent when auth_mode is oauth")
+		}
+	case "spiffe":
+		if err := validateSPIFFE(cfg, u); err != nil {
+			return err
+		}
+	default:
+		return fmt.Errorf("auth_mode must be oauth or spiffe (got %q)", cfg.AuthMode)
+	}
+
+	return nil
+}
+
+// validateSPIFFE checks spiffe mode: the proxy authenticates with its SVID over mTLS and accepts only the server ID in
+// server_id, so the OAuth sections are not used and mcp_url must be https. It sets cfg.SPIFFEServerID.
+func validateSPIFFE(cfg *Config, mcpURL *url.URL) error {
+	if err := cfg.SPIFFE.Validate("spiffe"); err != nil {
+		return err
+	}
+
+	if cfg.spiffeServerID == "" {
+		return fmt.Errorf("spiffe.server_id is required when auth_mode is spiffe")
+	}
+
+	serverID, err := spiffe.ParseWorkloadID("spiffe.server_id", cfg.spiffeServerID)
+	if err != nil {
+		return err
+	}
+
+	cfg.SPIFFEServerID = serverID
+
+	if cfg.hasCallback || cfg.hasClient {
+		return fmt.Errorf("[callback] and [client] must be absent when auth_mode is spiffe")
+	}
+
+	if cfg.AllowHTTP || mcpURL.Scheme != "https" {
+		return fmt.Errorf("mcp_url must use https, and allow_http must be false, when auth_mode is spiffe")
 	}
 
 	return nil

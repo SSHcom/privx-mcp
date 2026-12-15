@@ -121,6 +121,7 @@ func TestValidateOAuth_RequiresProviderFields(t *testing.T) {
 	cfg.Server.PublicURL = "http://localhost:8181"
 	cfg.Permissions.SourceType = "AD"
 	cfg.PrivXAuth.SubjectFormat = "plain"
+	cfg.Server.HealthURI = "/healthz"
 	cfg.OAuth = OAuthConfig{
 		IssuerURL:           "https://login.example.com",
 		ExpectedAudience:    "mcp-client",

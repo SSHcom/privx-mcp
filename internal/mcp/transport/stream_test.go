@@ -36,18 +36,9 @@ func TestRegisterRoutesValidatesInput(t *testing.T) {
 	mux := http.NewServeMux()
 
 	err := RegisterRoutes(mux, core, StreamConfig{
-		PublicURL: "   ",
-		Verifier:  &stubVerifier{claims: &oauth.IdentityClaims{Subject: "alice"}},
+		Verifier: nil,
 	})
-	if err == nil || !strings.Contains(err.Error(), "public_url is required") {
-		t.Fatalf("expected public_url validation error, got: %v", err)
-	}
-
-	err = RegisterRoutes(mux, core, StreamConfig{
-		PublicURL: "http://localhost:8181",
-		Verifier:  nil,
-	})
-	if err == nil || !strings.Contains(err.Error(), "bearer verifier is required") {
+	if err == nil || !strings.Contains(err.Error(), "exactly one of bearer verifier and peer authenticator is required") {
 		t.Fatalf("expected verifier validation error, got: %v", err)
 	}
 }
@@ -63,8 +54,7 @@ func TestRegisterRoutesMountsMCPPath(t *testing.T) {
 
 	mux := http.NewServeMux()
 	if err := RegisterRoutes(mux, core, StreamConfig{
-		PublicURL: "http://localhost:8181",
-		Verifier:  &stubVerifier{claims: &oauth.IdentityClaims{Subject: "alice"}},
+		Verifier: &stubVerifier{claims: &oauth.IdentityClaims{Subject: "alice"}},
 	}); err != nil {
 		t.Fatalf("expected RegisterRoutes success: %v", err)
 	}

@@ -53,21 +53,24 @@ spec:
             # Writable scratch dir since the root filesystem is read-only.
             - name: tmp
               mountPath: /tmp
-          # No HTTP health endpoint exists yet, so probe the TCP port. Once a
-          # /healthz route is added, switch these to httpGet.
+          # Probes use the unauthenticated health endpoint (server.health_uri,
+          # default /healthz). It answers 200 once the server is serving.
           startupProbe:
-            tcpSocket:
+            httpGet:
+              path: /healthz
               port: http
             failureThreshold: 30
             periodSeconds: 2
           livenessProbe:
-            tcpSocket:
+            httpGet:
+              path: /healthz
               port: http
             periodSeconds: 10
             timeoutSeconds: 3
             failureThreshold: 3
           readinessProbe:
-            tcpSocket:
+            httpGet:
+              path: /healthz
               port: http
             periodSeconds: 10
             timeoutSeconds: 3

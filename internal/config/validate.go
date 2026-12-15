@@ -3,8 +3,11 @@ package config
 import (
 	"fmt"
 	"net/url"
+	"regexp"
+	"slices"
 	"strings"
 
+	"github.com/pmsshintegration/privx-mcp/internal/auth/oauth/wellknown"
 	"github.com/pmsshintegration/privx-mcp/internal/utils"
 )
 
@@ -45,9 +48,9 @@ func validate(cfg *Config) error {
 		if cfg.OAuth.ExpectedAudience == "" {
 			missing = append(missing, "oauth.audience")
 		}
-	case "m2m", "m2m-jwt":
+	case "m2m", "m2m-jwt", "spiffe":
 	default:
-		return fmt.Errorf("server.auth_mode must be oauth, m2m, or m2m-jwt (got %q)", cfg.Server.AuthMode)
+		return fmt.Errorf("server.auth_mode must be oauth, m2m, m2m-jwt, or spiffe (got %q)", cfg.Server.AuthMode)
 	}
 
 	if cfg.Server.PublicURL == "" {
@@ -56,6 +59,10 @@ func validate(cfg *Config) error {
 
 	if len(missing) > 0 {
 		return fmt.Errorf("missing required configuration fields: %s", strings.Join(missing, ", "))
+	}
+
+	if err := validateHealthURI(cfg.Server.HealthURI); err != nil {
+		return err
 	}
 
 	level := strings.ToLower(strings.TrimSpace(cfg.Server.LogLevel))
@@ -165,6 +172,12 @@ func validate(cfg *Config) error {
 		return err
 	}
 
+	if mode != "spiffe" {
+		if err := spiffeFieldsMustBeEmpty(cfg); err != nil {
+			return err
+		}
+	}
+
 	switch mode {
 	case "oauth":
 		switch cfg.OAuth.IdentityMappingRule {
@@ -193,7 +206,7 @@ func validate(cfg *Config) error {
 			return fmt.Errorf("server.m2m_identity_mapper is required when server.auth_mode is m2m")
 		}
 
-		if err := oauthFieldsSetInM2M(cfg); err != nil {
+		if err := oauthFieldsMustBeEmpty(cfg); err != nil {
 			return err
 		}
 
@@ -201,7 +214,7 @@ func validate(cfg *Config) error {
 			return err
 		}
 
-		if err := validateM2MPublicURL(cfg.Server.PublicURL, mode); err != nil {
+		if err := validatePublicURLScheme(cfg.Server.PublicURL, mode); err != nil {
 			return err
 		}
 	case "m2m-jwt":
@@ -217,11 +230,43 @@ func validate(cfg *Config) error {
 			return fmt.Errorf("server.m2m_identity_mapper must be empty when server.auth_mode is m2m-jwt")
 		}
 
-		if err := oauthFieldsSetInM2M(cfg); err != nil {
+		if err := oauthFieldsMustBeEmpty(cfg); err != nil {
 			return err
 		}
 
-		if err := validateM2MPublicURL(cfg.Server.PublicURL, mode); err != nil {
+		if err := validatePublicURLScheme(cfg.Server.PublicURL, mode); err != nil {
+			return err
+		}
+	case "spiffe":
+		if err := cfg.SPIFFE.Validate("spiffe"); err != nil {
+			return err
+		}
+
+		if cfg.SPIFFE.Username == "" {
+			return fmt.Errorf("spiffe.username is required when server.auth_mode is spiffe")
+		}
+
+		if len(cfg.SPIFFE.AllowedIDs) == 0 {
+			return fmt.Errorf("spiffe.allowed_ids must list at least one client SPIFFE ID when server.auth_mode is spiffe")
+		}
+
+		if cfg.Server.TLSCertFile != "" || cfg.Server.TLSKeyFile != "" {
+			return fmt.Errorf("server.tls_cert_file and server.tls_key_file must be empty when server.auth_mode is spiffe: the server certificate is the SPIFFE SVID")
+		}
+
+		if !PublicURLIsHTTPS(cfg.Server.PublicURL) {
+			return fmt.Errorf("server.public_url must use https when server.auth_mode is spiffe (got %q)", cfg.Server.PublicURL)
+		}
+
+		if len(cfg.Server.M2MIdentityMapper) > 0 {
+			return fmt.Errorf("server.m2m_identity_mapper must be empty when server.auth_mode is spiffe")
+		}
+
+		if err := m2mJWTMustBeEmpty(cfg); err != nil {
+			return err
+		}
+
+		if err := oauthFieldsMustBeEmpty(cfg); err != nil {
 			return err
 		}
 	}
@@ -254,7 +299,30 @@ func validateOAuthHTTPURLs(cfg *Config) error {
 	return nil
 }
 
-func oauthFieldsSetInM2M(cfg *Config) error {
+// spiffeFieldsMustBeEmpty rejects [spiffe] settings in the other auth modes. svid_timeout_seconds always has a value
+// after defaults, so it is not checked.
+func spiffeFieldsMustBeEmpty(cfg *Config) error {
+	set := []string{}
+	if cfg.SPIFFE.SocketPath != "" {
+		set = append(set, "spiffe.socket_path")
+	}
+
+	if cfg.SPIFFE.Username != "" {
+		set = append(set, "spiffe.username")
+	}
+
+	if len(cfg.SPIFFE.AllowedIDs) > 0 {
+		set = append(set, "spiffe.allowed_ids")
+	}
+
+	if len(set) == 0 {
+		return nil
+	}
+
+	return fmt.Errorf("%s must be empty unless server.auth_mode is spiffe", strings.Join(set, ", "))
+}
+
+func oauthFieldsMustBeEmpty(cfg *Config) error {
 	set := []string{}
 	if cfg.OAuth.IssuerURL != "" {
 		set = append(set, "oauth.issuer_url")
@@ -316,7 +384,7 @@ func m2mJWTMustBeEmpty(cfg *Config) error {
 	return fmt.Errorf("%s must be empty when server.auth_mode is %s", strings.Join(set, ", "), cfg.Server.AuthMode)
 }
 
-func validateM2MPublicURL(raw, mode string) error {
+func validatePublicURLScheme(raw, mode string) error {
 	u, err := url.Parse(raw)
 	if err != nil || u.Hostname() == "" {
 		return fmt.Errorf("server.public_url %q is not a valid URL", raw)
@@ -328,4 +396,28 @@ func validateM2MPublicURL(raw, mode string) error {
 	default:
 		return fmt.Errorf("server.public_url must use http or https when server.auth_mode is %s (got %q)", mode, raw)
 	}
+}
+
+// healthURIPattern accepts one or more "/segment" parts of URL-safe characters, so the path is an exact ServeMux
+// pattern: no trailing slash (a subtree), no wildcards, no query.
+var healthURIPattern = regexp.MustCompile(`^(/[A-Za-z0-9._~-]+)+$`)
+
+// reservedPaths are served by the server itself in some auth mode, so the health endpoint may not take them.
+var reservedPaths = []string{
+	"/mcp",
+	wellknown.DCRStubURL,
+	wellknown.ProtectedResourceURL,
+	wellknown.OAuthMetadataURL,
+}
+
+func validateHealthURI(uri string) error {
+	if !healthURIPattern.MatchString(uri) {
+		return fmt.Errorf("server.health_uri must be a path such as /healthz: segments of letters, digits, '.', '_', '~' or '-', without a trailing slash (got %q)", uri)
+	}
+
+	if slices.Contains(reservedPaths, uri) {
+		return fmt.Errorf("server.health_uri must not be %s, which the server serves itself", uri)
+	}
+
+	return nil
 }

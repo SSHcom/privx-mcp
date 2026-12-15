@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"strings"
 
 	"github.com/pmsshintegration/privx-mcp/internal/bootstrap"
 	"github.com/pmsshintegration/privx-mcp/internal/config"
@@ -84,12 +85,20 @@ func run() int {
 
 	logging.Info("HTTP server listening",
 		"addr", server.Addr,
-		"routes", "/.well-known/oauth-protected-resource, /mcp",
+		"routes", strings.Join(bootstrap.Routes(cfg), ", "),
 	)
 
 	serve := server.ListenAndServe
 
-	if cfg.Server.TLSCertFile != "" && cfg.Server.TLSKeyFile != "" {
+	switch {
+	case server.TLSConfig != nil:
+		// spiffe mode: the certificate, key and trust bundle come from the SPIFFE SVID source in server.TLSConfig.
+		logging.Info("mTLS enabled: a client certificate with an allowed SPIFFE ID is required")
+
+		serve = func() error {
+			return server.ListenAndServeTLS("", "")
+		}
+	case cfg.Server.TLSCertFile != "" && cfg.Server.TLSKeyFile != "":
 		logging.Info("TLS enabled", "cert", cfg.Server.TLSCertFile, "key", cfg.Server.TLSKeyFile)
 
 		serve = func() error {

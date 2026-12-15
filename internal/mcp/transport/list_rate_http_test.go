@@ -33,7 +33,6 @@ func TestToolsListRateLimitHTTPBody(t *testing.T) {
 
 	mux := http.NewServeMux()
 	err := RegisterRoutes(mux, core, StreamConfig{
-		PublicURL: "http://localhost:8181",
 		Stateless: true,
 		Verifier: &stubVerifier{claims: &oauth.IdentityClaims{
 			Issuer:  "https://issuer.example.com",

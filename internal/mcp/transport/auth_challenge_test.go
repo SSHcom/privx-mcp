@@ -13,6 +13,8 @@ import (
 
 // --- WithBearerVerification ---
 
+const testMetadataURL = "http://localhost:8181/.well-known/oauth-protected-resource"
+
 type stubVerifier struct {
 	claims *oauth.IdentityClaims
 	err    error
@@ -31,7 +33,7 @@ func TestWithBearerVerification_MissingTokenReturns401(t *testing.T) {
 		called = true
 	})
 
-	wrapped := WithBearerVerification("http://localhost:8181", verifier, next)
+	wrapped := WithBearerVerification(testMetadataURL, verifier, next)
 
 	req := httptest.NewRequest(http.MethodPost, "/mcp", http.NoBody)
 	rec := httptest.NewRecorder()
@@ -51,9 +53,9 @@ func TestWithBearerVerification_MissingTokenReturns401(t *testing.T) {
 	}
 }
 
-func TestWithBearerVerification_TrimsTrailingSlashOnMetadataURL(t *testing.T) {
+func TestWithBearerVerification_ChallengeNamesMetadataURL(t *testing.T) {
 	verifier := &stubVerifier{claims: &oauth.IdentityClaims{Subject: "alice"}}
-	wrapped := WithBearerVerification("http://localhost:8181/", verifier, http.NotFoundHandler())
+	wrapped := WithBearerVerification(testMetadataURL, verifier, http.NotFoundHandler())
 
 	req := httptest.NewRequest(http.MethodPost, "/mcp", http.NoBody)
 	rec := httptest.NewRecorder()
@@ -65,6 +67,25 @@ func TestWithBearerVerification_TrimsTrailingSlashOnMetadataURL(t *testing.T) {
 	}
 }
 
+// Without protected-resource metadata (auth_mode m2m and m2m-jwt) the challenge must not point clients at a
+// document the server does not serve.
+func TestWithBearerVerification_NoMetadataURLSendsPlainChallenge(t *testing.T) {
+	verifier := &stubVerifier{err: errors.New("unknown secret")}
+	wrapped := WithBearerVerification("", verifier, http.NotFoundHandler())
+
+	req := httptest.NewRequest(http.MethodPost, "/mcp", http.NoBody)
+	req.Header.Set("Authorization", "Bearer wrong")
+	rec := httptest.NewRecorder()
+	wrapped.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401, got %d", rec.Code)
+	}
+	if got := rec.Header().Get("WWW-Authenticate"); got != "Bearer" {
+		t.Fatalf("expected plain Bearer challenge, got %q", got)
+	}
+}
+
 func TestWithBearerVerification_ExpiredTokenReturns401(t *testing.T) {
 	verifier := &stubVerifier{err: &oauth.VerificationError{Reason: "expired", Message: "token has expired"}}
 	called := false
@@ -72,7 +93,7 @@ func TestWithBearerVerification_ExpiredTokenReturns401(t *testing.T) {
 		called = true
 	})
 
-	wrapped := WithBearerVerification("http://localhost:8181", verifier, next)
+	wrapped := WithBearerVerification(testMetadataURL, verifier, next)
 
 	req := httptest.NewRequest(http.MethodPost, "/mcp", http.NoBody)
 	req.Header.Set("Authorization", "Bearer expired-jwt")
@@ -99,7 +120,7 @@ func TestWithBearerVerification_BadSignatureReturns401(t *testing.T) {
 		t.Fatal("next should not be called on verify failure")
 	})
 
-	wrapped := WithBearerVerification("http://localhost:8181", verifier, next)
+	wrapped := WithBearerVerification(testMetadataURL, verifier, next)
 
 	req := httptest.NewRequest(http.MethodPost, "/mcp", http.NoBody)
 	req.Header.Set("Authorization", "Bearer bad-sig")
@@ -120,7 +141,7 @@ func TestWithBearerVerification_ValidTokenInjectsClaimsAndForwards(t *testing.T)
 		w.WriteHeader(http.StatusOK)
 	})
 
-	wrapped := WithBearerVerification("http://localhost:8181", verifier, next)
+	wrapped := WithBearerVerification(testMetadataURL, verifier, next)
 
 	req := httptest.NewRequest(http.MethodPost, "/mcp", http.NoBody)
 	req.Header.Set("Authorization", "Bearer valid-jwt")
@@ -147,7 +168,7 @@ func TestWithBearerVerification_NonBearerSchemeReturns401(t *testing.T) {
 		t.Fatal("next should not be called for non-Bearer scheme")
 	})
 
-	wrapped := WithBearerVerification("http://localhost:8181", verifier, next)
+	wrapped := WithBearerVerification(testMetadataURL, verifier, next)
 
 	req := httptest.NewRequest(http.MethodPost, "/mcp", http.NoBody)
 	req.Header.Set("Authorization", "Basic dXNlcjpwdw==")
@@ -156,5 +177,24 @@ func TestWithBearerVerification_NonBearerSchemeReturns401(t *testing.T) {
 
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("expected 401 for non-Bearer scheme, got %d", rec.Code)
+	}
+}
+
+func TestWithBearerVerification_NoMetadataURLValidTokenHasNoChallenge(t *testing.T) {
+	verifier := &stubVerifier{claims: &oauth.IdentityClaims{Subject: "svc"}}
+	wrapped := WithBearerVerification("", verifier, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	req := httptest.NewRequest(http.MethodPost, "/mcp", http.NoBody)
+	req.Header.Set("Authorization", "Bearer right")
+	rec := httptest.NewRecorder()
+	wrapped.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d", rec.Code)
+	}
+	if got := rec.Header().Get("WWW-Authenticate"); got != "" {
+		t.Fatalf("expected no WWW-Authenticate on success, got %q", got)
 	}
 }

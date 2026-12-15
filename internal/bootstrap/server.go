@@ -4,14 +4,16 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"strings"
 	"time"
+
+	"github.com/SSHcom/privx-sdk-go/v2/restapi"
 
 	"github.com/pmsshintegration/privx-mcp/internal/auth"
 	"github.com/pmsshintegration/privx-mcp/internal/auth/m2m"
 	"github.com/pmsshintegration/privx-mcp/internal/auth/oauth"
 	"github.com/pmsshintegration/privx-mcp/internal/auth/oauth/wellknown"
 	"github.com/pmsshintegration/privx-mcp/internal/auth/privx"
+	spiffeauth "github.com/pmsshintegration/privx-mcp/internal/auth/spiffe"
 	"github.com/pmsshintegration/privx-mcp/internal/config"
 	"github.com/pmsshintegration/privx-mcp/internal/mcp/registry"
 	"github.com/pmsshintegration/privx-mcp/internal/mcp/runtime"
@@ -20,8 +22,8 @@ import (
 	"github.com/pmsshintegration/privx-mcp/internal/service/logging"
 	"github.com/pmsshintegration/privx-mcp/internal/service/security"
 	"github.com/pmsshintegration/privx-mcp/internal/service/session"
+	"github.com/pmsshintegration/privx-mcp/internal/service/spiffe"
 	"github.com/pmsshintegration/privx-mcp/internal/tools"
-	"github.com/pmsshintegration/privx-mcp/internal/utils"
 )
 
 var connectWithAPICredentials = privx.ConnectWithAPICredentials
@@ -40,25 +42,85 @@ func NewServer(configPath string) (*http.Server, func(), error) {
 // NewServerFromConfig builds the shared HTTP server from an already-loaded
 // configuration and returns a shutdown cleanup function.
 func NewServerFromConfig(cfg *config.Config) (*http.Server, func(), error) {
+	return newServer(cfg, connectWithAPICredentials)
+}
+
+// NewServerWithPermissionsConnector is NewServerFromConfig with a given PrivX connector for permission lookups, in place
+// of one signed in with the API client credentials in privx_auth. Tests use it to run the whole server without PrivX.
+func NewServerWithPermissionsConnector(cfg *config.Config, connector restapi.Connector) (*http.Server, func(), error) {
+	return newServer(cfg, func(*config.Config) (restapi.Connector, error) { return connector, nil })
+}
+
+func newServer(cfg *config.Config, connectPermissions func(*config.Config) (restapi.Connector, error)) (*http.Server, func(), error) {
 	if cfg == nil {
 		return nil, nil, fmt.Errorf("config is required")
 	}
 
-	permissionsConnector, err := connectWithAPICredentials(cfg)
+	// closers run in reverse order on failure and in the returned cleanup.
+	var closers []func()
+
+	closeAll := func() {
+		for i := len(closers) - 1; i >= 0; i-- {
+			closers[i]()
+		}
+	}
+
+	// In spiffe mode the server's identity comes first: without an SVID it cannot serve, so it fails before anything else.
+	var spiffeSource *spiffe.Source
+
+	if cfg.Server.AuthMode == "spiffe" {
+		source, err := startSPIFFE(cfg)
+		if err != nil {
+			return nil, nil, err
+		}
+
+		spiffeSource = source
+
+		closers = append(closers, func() {
+			if err := source.Close(); err != nil {
+				logging.Warn("close SPIFFE source", "err", err)
+			}
+		})
+	}
+
+	permissionsConnector, err := connectPermissions(cfg)
 	if err != nil {
+		closeAll()
+
 		return nil, nil, fmt.Errorf("initialize PrivX permission connector: %w", err)
 	}
 
-	// Build the identity verifier used at the HTTP edge to gate /mcp.
-	verifier, err := buildIdentityVerifier(cfg)
-	if err != nil {
-		return nil, nil, err
+	stream := transport.StreamConfig{
+		DisableLocalhostProtection: cfg.Server.DisableLocalhostProtection,
+		Stateless:                  cfg.Server.Stateless,
+		CheckAPIKey:                cfg.Server.M2MJWTKeySet,
+		APIKeySum:                  cfg.Server.M2MJWTKey,
+	}
+
+	// /mcp is gated at the HTTP edge: by the TLS client certificate in spiffe mode, otherwise by a bearer token.
+	if spiffeSource != nil {
+		stream.PeerAuthenticator = spiffeauth.NewAuthenticator(cfg.SPIFFE.AllowedIDs, cfg.SPIFFE.Username)
+	} else {
+		verifier, err := buildIdentityVerifier(cfg)
+		if err != nil {
+			closeAll()
+
+			return nil, nil, err
+		}
+
+		stream.Verifier = verifier
+		closers = append(closers, verifier.Close)
+
+		// Only oauth mode serves the protected-resource metadata, so only it names the document in 401 challenges.
+		if cfg.Server.AuthMode == "oauth" {
+			stream.ResourceMetadataURL = protectedResourceMetadataURL(cfg)
+		}
 	}
 
 	logIdentityVerifier(cfg)
 	logSensitiveDataTools(cfg)
 
-	// Build the runtime core. Token verification happens at the edge; the
+	// Build the runtime core. Authentication happens at the edge; the
 	// authenticator consumes already-verified claims from request context.
 	core := buildRuntimeCore(
 		cfg,
@@ -72,67 +134,21 @@ func NewServerFromConfig(cfg *config.Config) (*http.Server, func(), error) {
 		),
 	)
 
-	// Build the HTTP mux. Authorization is delegated to the configured
-	// upstream OIDC provider: /mcp verifies bearer JWTs at the edge and
-	// /.well-known/oauth-protected-resource advertises which issuer to use.
-	// The MCP server acts as a resource server only; clients perform the
-	// browser-based OAuth flow directly with the provider.
-	registrars := []httpservice.RouteRegistrar{}
-
-	mcpResource := strings.TrimRight(cfg.Server.PublicURL, "/") + "/mcp"
-	if cfg.Server.AuthMode != "m2m" && cfg.Server.AuthMode != "m2m-jwt" {
-		registrars = append(registrars,
-			func(m *http.ServeMux) error {
-				authServer := cfg.OAuth.IssuerURL
-				if cfg.OAuth.DCRStubClientID != "" {
-					authServer = cfg.Server.PublicURL
-				}
-
-				return wellknown.RegisterRoutes(m, wellknown.ProtectedResourceConfig{
-					Resource:             mcpResource,
-					AuthorizationServers: []string{authServer},
-				})
-			},
-			func(m *http.ServeMux) error {
-				if cfg.OAuth.DCRStubClientID == "" {
-					return nil
-				}
-
-				return wellknown.RegisterDCRStub(m, wellknown.DCRStubConfig{
-					ClientID:     cfg.OAuth.DCRStubClientID,
-					ClientSecret: cfg.OAuth.DCRStubClientSecret,
-					Scopes:       cfg.OAuth.Scopes,
-				})
-			},
-			func(m *http.ServeMux) error {
-				if cfg.OAuth.DCRStubClientID == "" {
-					return nil
-				}
-
-				return wellknown.RegisterOAuthMetadata(m, wellknown.OAuthMetadataConfig{
-					PublicURL:         cfg.Server.PublicURL,
-					UpstreamIssuerURL: cfg.OAuth.IssuerURL,
-					Scopes:            cfg.OAuth.Scopes,
-					AllowHTTP:         cfg.OAuth.AllowHTTP,
-				})
-			},
-		)
+	// The health endpoint is served in every mode. In oauth mode the server is a resource server only: /mcp verifies
+	// bearer tokens at the edge, and /.well-known/oauth-protected-resource tells clients which provider to get them from.
+	registrars := []httpservice.RouteRegistrar{httpservice.HealthRoute(cfg.Server.HealthURI)}
+	if cfg.Server.AuthMode == "oauth" {
+		registrars = append(registrars, oauthRoutes(cfg)...)
 	}
 
 	registrars = append(registrars, func(m *http.ServeMux) error {
-		return transport.RegisterRoutes(m, core, transport.StreamConfig{
-			PublicURL:                  cfg.Server.PublicURL,
-			Verifier:                   verifier,
-			DisableLocalhostProtection: cfg.Server.DisableLocalhostProtection,
-			Stateless:                  cfg.Server.Stateless,
-			CheckAPIKey:                cfg.Server.M2MJWTKeySet,
-			APIKeySum:                  cfg.Server.M2MJWTKey,
-		})
+		return transport.RegisterRoutes(m, core, stream)
 	})
 
 	mux, err := httpservice.NewMux(registrars...)
 	if err != nil {
-		verifier.Close()
+		closeAll()
+
 		return nil, nil, err
 	}
 
@@ -143,16 +159,32 @@ func NewServerFromConfig(cfg *config.Config) (*http.Server, func(), error) {
 		ShutdownTimeout:   5 * time.Second,
 	})
 	if err != nil {
-		verifier.Close()
+		closeAll()
+
 		return nil, nil, err
 	}
 
-	cleanup := func() {
-		closeServer()
-		verifier.Close()
+	closers = append(closers, closeServer)
+
+	if spiffeSource != nil {
+		useSPIFFETLS(server, spiffeSource, cfg)
 	}
 
-	return server, cleanup, nil
+	return server, closeAll, nil
+}
+
+// Routes lists the HTTP paths the server serves for cfg, for the startup log.
+func Routes(cfg *config.Config) []string {
+	routes := []string{cfg.Server.HealthURI}
+
+	if cfg.Server.AuthMode == "oauth" {
+		routes = append(routes, wellknown.ProtectedResourceURL)
+		if cfg.OAuth.DCRStubClientID != "" {
+			routes = append(routes, wellknown.OAuthMetadataURL, wellknown.DCRStubURL)
+		}
+	}
+
+	return append(routes, "/mcp")
 }
 
 // buildRuntimeCore constructs the transport-agnostic MCP runtime. Token
@@ -200,93 +232,7 @@ func buildIdentityVerifier(cfg *config.Config) (identityVerifier, error) {
 		return m2m.NewJWTVerifier(cfg.Server.M2MJWTIdentityMapper, cfg.Server.M2MJWTIssuer), nil
 	}
 
-	provider := cfg.OAuth
-
-	issuerURL, jwksURI, err := resolveVerifierEndpoints(provider.IssuerURL, provider.JWKSURI, provider.AllowHTTP)
-	if err != nil {
-		return nil, err
-	}
-
-	jwtVerifier, err := oauth.NewJWKSTokenVerifier(oauth.JWKSTokenVerifierConfig{
-		JWKSURI:          jwksURI,
-		ExpectedIssuer:   issuerURL,
-		ExpectedAudience: provider.ExpectedAudience,
-		CacheTTL:         provider.JWKSCacheTTL,
-		AllowHTTP:        provider.AllowHTTP,
-	})
-	if err != nil {
-		return nil, err
-	}
-
-	if provider.IntrospectionClientID == "" {
-		return jwtVerifier, nil
-	}
-
-	opaqueVerifier, err := buildIntrospectionVerifier(provider, issuerURL)
-	if err != nil {
-		jwtVerifier.Close()
-
-		return nil, err
-	}
-
-	return &oauth.RoutingTokenVerifier{JWT: jwtVerifier, Opaque: opaqueVerifier}, nil
-}
-
-// buildIntrospectionVerifier reads introspection_endpoint from discovery and
-// fails when the provider does not advertise one.
-func buildIntrospectionVerifier(provider config.OAuthConfig, issuerURL string) (*oauth.IntrospectionVerifier, error) {
-	discoveryCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-
-	doc, err := oauth.NewHTTPDiscoveryClient(nil, provider.AllowHTTP).Fetch(discoveryCtx, issuerURL)
-	if err != nil {
-		return nil, fmt.Errorf("fetch provider discovery document: %w", err)
-	}
-
-	if doc.IntrospectionEndpoint == "" {
-		return nil, fmt.Errorf("oauth.introspection_client_id is set but the provider discovery document has no introspection_endpoint")
-	}
-
-	verifier, err := oauth.NewIntrospectionVerifier(oauth.IntrospectionVerifierConfig{
-		Endpoint:         doc.IntrospectionEndpoint,
-		ClientID:         provider.IntrospectionClientID,
-		ClientSecret:     provider.IntrospectionClientSecret,
-		ExpectedIssuer:   issuerURL,
-		ExpectedAudience: provider.ExpectedAudience,
-		AllowHTTP:        provider.AllowHTTP,
-	})
-	if err != nil {
-		return nil, err
-	}
-
-	logging.Info("opaque access tokens enabled", "introspection_endpoint", doc.IntrospectionEndpoint)
-
-	return verifier, nil
-}
-
-func resolveVerifierEndpoints(issuerURL, jwksURI string, allowHTTP bool) (string, string, error) {
-	if strings.TrimSpace(issuerURL) == "" {
-		return "", "", fmt.Errorf("oauth.issuer_url is required")
-	}
-
-	if _, err := utils.RequireHTTPURL(issuerURL, allowHTTP); err != nil {
-		return "", "", fmt.Errorf("oauth.issuer_url: %w", err)
-	}
-
-	if jwksURI != "" {
-		if _, err := utils.RequireHTTPURL(jwksURI, allowHTTP); err != nil {
-			return "", "", fmt.Errorf("oauth.jwks_uri: %w", err)
-		}
-
-		return issuerURL, jwksURI, nil
-	}
-
-	discoveredJWKS, err := discoverJWKSURI(issuerURL, allowHTTP)
-	if err != nil {
-		return "", "", err
-	}
-
-	return issuerURL, discoveredJWKS, nil
+	return buildOAuthVerifier(cfg.OAuth)
 }
 
 func logIdentityVerifier(cfg *config.Config) {
@@ -297,6 +243,10 @@ func logIdentityVerifier(cfg *config.Config) {
 
 	for _, mapping := range cfg.Server.M2MJWTIdentityMapper {
 		usernames = append(usernames, mapping.Username)
+	}
+
+	if cfg.Server.AuthMode == "spiffe" {
+		usernames = append(usernames, cfg.SPIFFE.Username)
 	}
 
 	logging.Info(
@@ -333,20 +283,4 @@ func logSensitiveDataTools(cfg *config.Config) {
 			"Enable only with a private/self-hosted LLM you control.",
 		"access", access,
 	)
-}
-
-func discoverJWKSURI(issuerURL string, allowHTTP bool) (string, error) {
-	if strings.TrimSpace(issuerURL) == "" {
-		return "", fmt.Errorf("oauth.issuer_url is required")
-	}
-
-	discoveryCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-
-	discoveryDoc, err := oauth.NewHTTPDiscoveryClient(nil, allowHTTP).Fetch(discoveryCtx, issuerURL)
-	if err != nil {
-		return "", fmt.Errorf("fetch provider discovery document: %w", err)
-	}
-
-	return discoveryDoc.JWKSURI, nil
 }

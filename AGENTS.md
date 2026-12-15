@@ -8,13 +8,16 @@
 - `bootstrap/`: server startup wiring.
 - `config/`: config models, loading, defaults, overrides, and validation.
 - `mcp/`: MCP runtime (`runtime`), HTTP transport (`transport`), and tool registry (`registry`).
-- `proxy/`: local MCP proxy that forwards tool calls to a remote session (`bridge`, `oauth`, `remote`, `store`, `config`, `httpx`, `help`).
-- `service/http/`: HTTP server and mux composition for exposed endpoints.
+- `proxy/`: local MCP proxy that forwards tool calls to a remote session (`bridge`, `oauth`, `remote`, `store`, `config`, `httpx`, `help`). `auth_mode` `oauth` (default) signs in through `oauth`; `spiffe` connects with mTLS using the proxy's X.509-SVID (`service/spiffe`, `httpx.NewMTLSClient`) and sends no bearer token.
+- `service/http/`: HTTP server and mux composition for exposed endpoints, and the unauthenticated health route (`server.health_uri`).
 - `service/logging/`: slog wrapper with optional lumberjack file rotation.
 - `service/privx_api/`: thin PrivX API wrappers (users, roles, workflow requestable roles) used by runtime and tools.
 - `service/security/`: MCP boundary hardening (sanitizing, response word filter, response envelope). See `docs/reference/security/security.md`.
 - `service/session/`: per-identity user-context cache and rate limiting for `tools/list` and `tools/call`.
+- `service/spiffe/`: X.509-SVID source from the SPIFFE Workload API, with the server and client mTLS settings; used by the server and the proxy in `spiffe` mode.
 - `testutil/testconn/`: test-only fake `restapi.Connector` and auth-context helpers for tool handler tests.
+- `testutil/fakeworkloadapi/`: test-only SPIFFE Workload API that issues X.509-SVIDs from an in-memory CA.
+- `testutil/spiffeserver/`: test-only MCP server in `spiffe` mode, for the proxy's end-to-end tests.
 - `tools/`: tool registration (`register.go`, `permissions.go`) and one package per topic. Handlers live in `tool/` unless noted.
   - `tools/common/`: shared tool defaults and paging/sort helpers.
   - `tools/access_groups/`: access groups; handlers only.

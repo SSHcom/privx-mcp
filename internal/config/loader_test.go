@@ -275,6 +275,9 @@ audience = "test-client"
 	if !cfg.Server.Stateless {
 		t.Errorf("Server.Stateless default = %v, want true", cfg.Server.Stateless)
 	}
+	if cfg.Server.HealthURI != "/healthz" {
+		t.Errorf("Server.HealthURI default = %q, want %q", cfg.Server.HealthURI, "/healthz")
+	}
 }
 
 func TestLoadConfig_SensitiveDataToolsFromTOML(t *testing.T) {

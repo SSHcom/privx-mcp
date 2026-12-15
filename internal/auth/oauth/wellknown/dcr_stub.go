@@ -10,6 +10,9 @@ import (
 	"github.com/pmsshintegration/privx-mcp/internal/utils"
 )
 
+// DCRStubURL is the path of the stub Dynamic Client Registration endpoint.
+const DCRStubURL = "/register"
+
 // DCRStubConfig holds the static client credentials returned by the stub
 // Dynamic Client Registration endpoint. This allows MCP clients (like Kiro)
 // that require DCR to succeed without actual dynamic registration at the IdP.
@@ -34,7 +37,7 @@ func RegisterDCRStub(mux *http.ServeMux, cfg DCRStubConfig) error {
 		return fmt.Errorf("dcr stub client_id is required")
 	}
 
-	mux.HandleFunc("/register", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc(DCRStubURL, func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return

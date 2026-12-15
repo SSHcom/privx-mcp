@@ -60,6 +60,12 @@ stateless = true
 #
 # listen_addr = ":8181"
 
+# Path of the unauthenticated health endpoint for load balancer and
+# orchestrator probes. Answers GET and HEAD with 200 "ok" in every auth_mode.
+# Defaults to "/healthz".
+#
+# health_uri = "/healthz"
+
 # --------- Logging ---------
 #
 # log_file is the active log path. Empty (default) writes to stdout.

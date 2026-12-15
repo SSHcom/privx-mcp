@@ -15,6 +15,7 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 
 	"github.com/pmsshintegration/privx-mcp/internal/config"
+	"github.com/pmsshintegration/privx-mcp/internal/testutil/fakeworkloadapi"
 )
 
 type stubConnector struct{}
@@ -206,6 +207,16 @@ source_type = "AD"
 	server.Handler.ServeHTTP(noBearer, httptest.NewRequest(http.MethodPost, "/mcp", http.NoBody))
 	if noBearer.Code != http.StatusUnauthorized {
 		t.Fatalf("missing bearer: got %d", noBearer.Code)
+	}
+	health := httptest.NewRecorder()
+	server.Handler.ServeHTTP(health, httptest.NewRequest(http.MethodGet, "/healthz", http.NoBody))
+	if health.Code != http.StatusOK {
+		t.Fatalf("health without auth: got %d", health.Code)
+	}
+
+	// m2m serves no protected-resource metadata, so the challenge must not point at it.
+	if got := noBearer.Header().Get("WWW-Authenticate"); got != "Bearer" {
+		t.Fatalf("missing bearer: want plain Bearer challenge, got %q", got)
 	}
 
 	unknown := httptest.NewRecorder()
@@ -561,5 +572,135 @@ dcr_stub_client_secret = "client-secret"
 	// Issuer must be PublicURL (RFC 8414 §3.3), not the upstream Entra issuer.
 	if asBody["issuer"] != "https://privxmcp.sshdemo.net:8181" {
 		t.Fatalf("issuer = %#v", asBody["issuer"])
+	}
+}
+
+func TestNewServer_SPIFFE(t *testing.T) {
+	originalConnect := connectWithAPICredentials
+	connectWithAPICredentials = func(*config.Config) (restapi.Connector, error) {
+		return stubConnector{}, nil
+	}
+	defer func() {
+		connectWithAPICredentials = originalConnect
+	}()
+
+	api := fakeworkloadapi.Start(t, "spiffe://demo/mcp-server")
+
+	configPath := filepath.Join(t.TempDir(), "config.toml")
+	configBody := fmt.Sprintf(`
+[server]
+public_url = "https://127.0.0.1:8181"
+auth_mode = "spiffe"
+
+[privx_auth]
+privx_base_url = "https://privx.example.com"
+rsa_key_file = %q
+rsa_key_id = "test-kid"
+
+[permissions]
+source_type = "LOCAL"
+
+[spiffe]
+socket_path = %q
+username = "svc-mcp"
+allowed_ids = ["spiffe://demo/mcp-proxy"]
+svid_timeout_seconds = 5
+`, writeKeyFile(t), api.SocketPath)
+	if err := os.WriteFile(configPath, []byte(configBody), 0o600); err != nil {
+		t.Fatalf("write config: %v", err)
+	}
+
+	server, cleanup, err := NewServer(configPath)
+	if err != nil {
+		t.Fatalf("NewServer: %v", err)
+	}
+	defer cleanup()
+
+	// A request that did not come over TLS has no client certificate, so it is refused, with or without a bearer token.
+	for _, bearer := range []string{"", "Bearer " + strings.Repeat("b", 32)} {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, "/mcp", http.NoBody)
+		if bearer != "" {
+			req.Header.Set("Authorization", bearer)
+		}
+		server.Handler.ServeHTTP(rec, req)
+		if rec.Code != http.StatusUnauthorized {
+			t.Fatalf("bearer %q: got %d, want 401", bearer, rec.Code)
+		}
+	}
+
+	// The health endpoint needs no identity beyond what the TLS listener already demands.
+	health := httptest.NewRecorder()
+	server.Handler.ServeHTTP(health, httptest.NewRequest(http.MethodGet, "/healthz", http.NoBody))
+	if health.Code != http.StatusOK {
+		t.Fatalf("health: got %d, want 200", health.Code)
+	}
+
+	wk := httptest.NewRecorder()
+	server.Handler.ServeHTTP(wk, httptest.NewRequest(http.MethodGet, "/.well-known/oauth-protected-resource", http.NoBody))
+	if wk.Code != http.StatusNotFound {
+		t.Fatalf("well-known: got %d, want 404", wk.Code)
+	}
+}
+
+func TestNewServer_SPIFFEFailsWithoutSVID(t *testing.T) {
+	originalConnect := connectWithAPICredentials
+	connectWithAPICredentials = func(*config.Config) (restapi.Connector, error) {
+		return stubConnector{}, nil
+	}
+	defer func() {
+		connectWithAPICredentials = originalConnect
+	}()
+
+	api := fakeworkloadapi.Start(t, "")
+
+	configPath := filepath.Join(t.TempDir(), "config.toml")
+	configBody := fmt.Sprintf(`
+[server]
+public_url = "https://127.0.0.1:8181"
+auth_mode = "spiffe"
+
+[privx_auth]
+privx_base_url = "https://privx.example.com"
+rsa_key_file = %q
+rsa_key_id = "test-kid"
+
+[permissions]
+source_type = "LOCAL"
+
+[spiffe]
+socket_path = %q
+username = "svc-mcp"
+allowed_ids = ["spiffe://demo/mcp-proxy"]
+svid_timeout_seconds = 1
+`, writeKeyFile(t), api.SocketPath)
+	if err := os.WriteFile(configPath, []byte(configBody), 0o600); err != nil {
+		t.Fatalf("write config: %v", err)
+	}
+
+	if _, _, err := NewServer(configPath); err == nil || !strings.Contains(err.Error(), "registration entry") {
+		t.Fatalf("NewServer error = %v, want no SVID", err)
+	}
+}
+
+func TestRoutes(t *testing.T) {
+	cases := []struct {
+		name string
+		cfg  config.Config
+		want string
+	}{
+		{"oauth", config.Config{Server: config.ServerConfig{AuthMode: "oauth", HealthURI: "/healthz"}}, "/healthz, /.well-known/oauth-protected-resource, /mcp"},
+		{"oauth with DCR stub", config.Config{Server: config.ServerConfig{AuthMode: "oauth", HealthURI: "/healthz"}, OAuth: config.OAuthConfig{DCRStubClientID: "c"}}, "/healthz, /.well-known/oauth-protected-resource, /.well-known/oauth-authorization-server, /register, /mcp"},
+		{"m2m", config.Config{Server: config.ServerConfig{AuthMode: "m2m", HealthURI: "/healthz"}}, "/healthz, /mcp"},
+		{"m2m-jwt", config.Config{Server: config.ServerConfig{AuthMode: "m2m-jwt", HealthURI: "/healthz"}}, "/healthz, /mcp"},
+		{"spiffe", config.Config{Server: config.ServerConfig{AuthMode: "spiffe", HealthURI: "/live"}}, "/live, /mcp"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := strings.Join(Routes(&tc.cfg), ", "); got != tc.want {
+				t.Fatalf("got %q, want %q", got, tc.want)
+			}
+		})
 	}
 }

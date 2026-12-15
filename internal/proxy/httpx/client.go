@@ -2,6 +2,7 @@
 package httpx
 
 import (
+	"crypto/tls"
 	"fmt"
 	"net"
 	"net/http"
@@ -18,11 +19,29 @@ const requestTimeout = 10 * time.Second
 // initial request and redirects, so metadata and token requests cannot leave
 // over plain HTTP when allowHTTP is false, and cannot be sent to another host.
 func NewClient(allowHTTP bool) *http.Client {
+	return newClient(schemeTransport{allowHTTP: allowHTTP, next: http.DefaultTransport})
+}
+
+// NewMTLSClient returns a client that makes its TLS connections with tlsConfig, which presents the client certificate
+// and verifies the server. It has the timeout and same-host redirect rule of NewClient, but refuses every http URL,
+// loopback included, on the first request and on redirects, so no request leaves without TLS.
+func NewMTLSClient(tlsConfig *tls.Config) *http.Client {
+	transport := &http.Transport{}
+	if base, ok := http.DefaultTransport.(*http.Transport); ok {
+		transport = base.Clone()
+	}
+
+	transport.TLSClientConfig = tlsConfig
+
+	return newClient(schemeTransport{httpsOnly: true, next: transport})
+}
+
+func newClient(transport schemeTransport) *http.Client {
 	return &http.Client{
 		Timeout:   requestTimeout,
-		Transport: schemeTransport{allowHTTP: allowHTTP, next: http.DefaultTransport},
+		Transport: transport,
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
-			if err := rejectRequestURL(req, allowHTTP); err != nil {
+			if err := transport.check(req); err != nil {
 				return err
 			}
 
@@ -183,11 +202,13 @@ func isLoopbackHost(host string) bool {
 
 type schemeTransport struct {
 	allowHTTP bool
+	// httpsOnly refuses http URLs even on loopback. allowHTTP is ignored when it is set.
+	httpsOnly bool
 	next      http.RoundTripper
 }
 
 func (t schemeTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	if err := rejectRequestURL(req, t.allowHTTP); err != nil {
+	if err := t.check(req); err != nil {
 		return nil, err
 	}
 
@@ -197,6 +218,23 @@ func (t schemeTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 
 	return next.RoundTrip(req)
+}
+
+// check rejects a request URL that this transport must not send.
+func (t schemeTransport) check(req *http.Request) error {
+	if !t.httpsOnly {
+		return rejectRequestURL(req, t.allowHTTP)
+	}
+
+	if req == nil || req.URL == nil {
+		return fmt.Errorf("request URL is required")
+	}
+
+	if !AbsoluteHTTP(req.URL) || req.URL.Scheme != "https" {
+		return fmt.Errorf("refusing URL %q: only https is allowed", req.URL.String())
+	}
+
+	return nil
 }
 
 func rejectRequestURL(req *http.Request, allowHTTP bool) error {

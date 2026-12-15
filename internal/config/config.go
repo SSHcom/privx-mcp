@@ -1,7 +1,13 @@
 // Package config defines the configuration types for the PrivX MCP server.
 package config
 
-import "time"
+import (
+	"time"
+
+	"github.com/spiffe/go-spiffe/v2/spiffeid"
+
+	"github.com/pmsshintegration/privx-mcp/internal/service/spiffe"
+)
 
 // Config is the complete server configuration.
 type Config struct {
@@ -9,6 +15,18 @@ type Config struct {
 	PrivXAuth   PrivXAuthConfig
 	Permissions PermissionsConfig
 	OAuth       OAuthConfig
+	// SPIFFE selects the local SPIRE Agent and the PrivX user. Used only when Server.AuthMode is "spiffe".
+	SPIFFE SPIFFEConfig
+}
+
+// SPIFFEConfig is the [spiffe] section of the server configuration.
+type SPIFFEConfig struct {
+	spiffe.Config
+	// Username is the PrivX user that every accepted SPIFFE caller acts as. Like the usernames in the other auth modes,
+	// it is looked up in the directory given by permissions.source_type.
+	Username string
+	// AllowedIDs are the client SPIFFE IDs accepted in the mTLS handshake. Any other client is refused.
+	AllowedIDs []spiffeid.ID
 }
 
 // ServerConfig holds MCP server metadata, network settings, and TLS.
@@ -22,6 +40,10 @@ type ServerConfig struct {
 	// ListenAddr defaults to the port extracted from PublicURL when not set.
 	PublicURL  string // externally reachable base URL, e.g. "http://localhost:8181"
 	ListenAddr string // HTTP bind address, e.g. ":8181"; defaults to port from PublicURL
+
+	// HealthURI is the path of the unauthenticated health endpoint, for load balancer and orchestrator probes.
+	// Defaults to "/healthz".
+	HealthURI string
 
 	// LogFile is the active log path. Empty writes to stdout. When set,
 	// lumberjack creates/appends this file and keeps rotated backups beside it.
@@ -44,7 +66,7 @@ type ServerConfig struct {
 	// true, the streamable endpoint runs in stateless mode.
 	Stateless bool
 
-	// AuthMode is "oauth" (default), "m2m", or "m2m-jwt". One process uses one mode.
+	// AuthMode is "oauth" (default), "m2m", "m2m-jwt", or "spiffe". One process uses one mode.
 	AuthMode string
 	// M2MIdentityMapper is the parsed username-to-secret mappings for m2m.
 	// The plaintext is not retained after a successful load.

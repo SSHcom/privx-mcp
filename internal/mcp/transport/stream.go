@@ -3,7 +3,6 @@ package transport
 import (
 	"fmt"
 	"net/http"
-	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -18,17 +17,14 @@ type Stream struct {
 // StreamConfig configures transport-level behaviour for the streamable MCP
 // endpoint.
 type StreamConfig struct {
-	// PublicURL is the externally reachable base URL of this server, e.g.
-	// "http://localhost:8181". It is used to build the RFC 9728
-	// protected-resource metadata URL advertised in 401 challenges.
-	PublicURL string
+	// ResourceMetadataURL is the RFC 9728 protected-resource metadata URL advertised in 401 challenges, e.g.
+	// "https://mcp.example.com/.well-known/oauth-protected-resource". Set it only when the server serves that
+	// document (auth_mode oauth); when empty the challenge is a plain "Bearer" without resource_metadata.
+	ResourceMetadataURL string
 
-	// Verifier validates bearer JWTs at the HTTP edge. Required whenever
-	// PublicURL is set: every request to /mcp is verified here; on any
-	// failure (missing, expired, bad signature, wrong aud/iss) the handler
-	// responds 401 with a WWW-Authenticate challenge so spec-compliant MCP
-	// clients re-run discovery. On success the verified claims are injected
-	// into the request context for the runtime to consume.
+	// Verifier validates bearer tokens at the HTTP edge: every request to /mcp is verified here; on any failure
+	// (missing, expired, bad signature, wrong aud/iss) the handler responds 401 with a WWW-Authenticate challenge.
+	// On success the verified claims are injected into the request context for the runtime to consume.
 	Verifier BearerVerifier
 
 	// DisableLocalhostProtection maps to
@@ -37,6 +33,10 @@ type StreamConfig struct {
 
 	// Stateless maps to mcp.StreamableHTTPOptions.Stateless.
 	Stateless bool
+
+	// PeerAuthenticator identifies callers by their TLS client certificate (auth_mode spiffe). Exactly one of
+	// Verifier and PeerAuthenticator is set.
+	PeerAuthenticator PeerAuthenticator
 
 	// CheckAPIKey gates /mcp on X-API-KEY before bearer verification.
 	// APIKeySum is the SHA-256 of the configured key.
@@ -76,10 +76,9 @@ func (s *Stream) Handler() http.Handler {
 }
 
 // RegisterRoutes mounts streamable MCP transport routes to shared mux.
-// Bearer verification is always enforced for /mcp: bearer JWTs are verified
-// at the edge and rejected with 401 on any verification failure (expired, bad
-// signature, wrong audience, etc.). The challenge metadata URL is derived from
-// cfg.PublicURL, which must be configured.
+// /mcp is always authenticated: by TLS client certificate when cfg.PeerAuthenticator is set, otherwise by bearer
+// verification at the edge, which rejects any verification failure (expired, bad signature, wrong audience, etc.)
+// with 401. The challenge names cfg.ResourceMetadataURL when it is set.
 func RegisterRoutes(mux *http.ServeMux, core *runtime.Core, cfg StreamConfig) error {
 	if mux == nil {
 		return fmt.Errorf("mcp mux is required")
@@ -89,20 +88,19 @@ func RegisterRoutes(mux *http.ServeMux, core *runtime.Core, cfg StreamConfig) er
 		return fmt.Errorf("mcp runtime core is required")
 	}
 
-	publicURL := strings.TrimSpace(cfg.PublicURL)
-	if publicURL == "" {
-		return fmt.Errorf("mcp public_url is required")
-	}
-
-	if cfg.Verifier == nil {
-		return fmt.Errorf("bearer verifier is required")
+	if (cfg.Verifier == nil) == (cfg.PeerAuthenticator == nil) {
+		return fmt.Errorf("exactly one of bearer verifier and peer authenticator is required")
 	}
 
 	handler := NewStream(core, cfg).Handler()
 
-	handler = WithBearerVerification(publicURL, cfg.Verifier, handler)
-	if cfg.CheckAPIKey {
-		handler = WithAPIKey(cfg.APIKeySum, handler)
+	if cfg.PeerAuthenticator != nil {
+		handler = WithPeerAuthentication(cfg.PeerAuthenticator, handler)
+	} else {
+		handler = WithBearerVerification(cfg.ResourceMetadataURL, cfg.Verifier, handler)
+		if cfg.CheckAPIKey {
+			handler = WithAPIKey(cfg.APIKeySum, handler)
+		}
 	}
 
 	handler = withRequestLogging(handler, core.LogToolBody)

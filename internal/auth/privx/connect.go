@@ -12,6 +12,7 @@ import (
 	"github.com/SSHcom/privx-sdk-go/v2/restapi"
 	"github.com/pmsshintegration/privx-mcp/internal/auth/m2m"
 	"github.com/pmsshintegration/privx-mcp/internal/auth/oauth"
+	spiffeauth "github.com/pmsshintegration/privx-mcp/internal/auth/spiffe"
 	"github.com/pmsshintegration/privx-mcp/internal/config"
 	"github.com/pmsshintegration/privx-mcp/internal/service/logging"
 )
@@ -71,12 +72,12 @@ func ConnectWithExternalJWT(ctx context.Context, cfg *config.Config, claims *oau
 	return connector, username, nil
 }
 
-// usernameFromClaims resolves the PrivX username. m2m and m2m-jwt callers
+// usernameFromClaims resolves the PrivX username. m2m, m2m-jwt and spiffe callers
 // use the configured subject. An OAuth caller goes through identity mapping.
 func usernameFromClaims(cfg *config.Config, claims *oauth.IdentityClaims) (string, error) {
-	if m2m.UsesConfiguredUsername(claims.Issuer) {
+	if m2m.UsesConfiguredUsername(claims.Issuer) || claims.Issuer == spiffeauth.Issuer {
 		if claims.Subject == "" {
-			return "", fmt.Errorf("m2m subject is required")
+			return "", fmt.Errorf("configured username is required in the claims subject")
 		}
 
 		return claims.Subject, nil

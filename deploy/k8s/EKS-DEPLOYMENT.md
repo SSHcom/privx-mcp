@@ -240,8 +240,7 @@ aws elbv2 describe-target-health --region $AWS_REGION --target-group-arn $TG
 # expect: TargetHealth.State = healthy
 ```
 
-The target group health check uses `/.well-known/oauth-protected-resource`
-(a public GET returning 200), not `/` — see Troubleshooting #9.
+The target group health check uses `/healthz` (the server's unauthenticated health endpoint, `server.health_uri`), not `/` — see Troubleshooting #9.
 
 ### Verify the OAuth metadata the client will read
 
@@ -395,12 +394,9 @@ regardless of discovery/DCR.
 
 ### 9. ALB target-group health check
 
-The app has no `/healthz`. The default ALB check hits `/` and expects 200, but
-`/` returns 404/401, marking targets unhealthy → the ALB serves 503.
+The default ALB check hits `/` and expects 200, but `/` returns 404, marking targets unhealthy → the ALB serves 503.
 
-**Fix:** the ALB Ingress sets `healthcheck-path` to
-`/.well-known/oauth-protected-resource` (public GET, returns 200) with
-`success-codes: 200`.
+**Fix:** the ALB Ingress sets `healthcheck-path` to `/healthz` with `success-codes: 200`. If you change `server.health_uri` (`SERVER_HEALTH_URI`), change `healthcheck-path` and the Deployment's probes to match.
 
 ### 10. "Need admin approval" / repeated consent, and the `prompt=consent` workaround
 

@@ -1,0 +1,131 @@
+# SPIFFE demo: two SPIRE Agents enrolled with join tokens, the MCP server in a container and the proxy on the host.
+# See README.md in this folder. Run `docker compose down -v` before each new `up`: join tokens can be used only once.
+# Set CLIENT_UID (the uid of the host user that runs the proxy) and the PrivX settings in a .env file next to this one.
+name: spiffe-demo
+
+services:
+
+  spire-server:
+    image: ghcr.io/spiffe/spire-server:1.16.0
+    # Root so the server can create its socket in the shared volume. Demo only.
+    user: "0:0"
+    command: ["-config", "/opt/spire/conf/server/server.conf"]
+    volumes:
+      - ./spire/server.conf:/opt/spire/conf/server/server.conf:ro
+      - server-socket:/run/spire/server
+    healthcheck:
+      test: ["CMD", "/opt/spire/bin/spire-server", "healthcheck", "-socketPath", "/run/spire/server/api.sock"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  spire-init:
+    build:
+      context: ./spire
+      dockerfile: Dockerfile.init
+    depends_on:
+      spire-server:
+        condition: service_healthy
+    environment:
+      CLIENT_UID: ${SPIFFE_CLIENT_UID:-}
+    volumes:
+      - server-socket:/run/spire/server
+      - bundle:/run/spire/bundle
+      - token-server:/run/spire/tokens/server
+      - token-client:/run/spire/tokens/client
+
+  spire-agent-server:
+    image: ghcr.io/spiffe/spire-agent:1.16.0
+    command: ["-config", "/opt/spire/conf/agent/agent.conf", "-joinTokenFile", "/run/spire/token/token"]
+    depends_on:
+      spire-init:
+        condition: service_completed_successfully
+    volumes:
+      - ./spire/agent.conf:/opt/spire/conf/agent/agent.conf:ro
+      - bundle:/run/spire/bundle:ro
+      - token-server:/run/spire/token:ro
+      - agent-server-socket:/run/spire/agent/public
+    healthcheck: &agent_healthcheck
+      test: ["CMD", "/opt/spire/bin/spire-agent", "healthcheck", "-socketPath", "/run/spire/agent/public/api.sock"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  # Serves workloads on the host, so it shares the host's PID namespace: the unix workload attestor
+  # must see the calling process in /proc. Its socket is a bind mount, so host processes can reach it.
+  spire-agent-client:
+    image: ghcr.io/spiffe/spire-agent:1.16.0
+    command: ["-config", "/opt/spire/conf/agent/agent.conf", "-joinTokenFile", "/run/spire/token/token"]
+    pid: host
+    depends_on:
+      spire-init:
+        condition: service_completed_successfully
+    volumes:
+      - ./spire/agent.conf:/opt/spire/conf/agent/agent.conf:ro
+      - bundle:/run/spire/bundle:ro
+      - token-client:/run/spire/token:ro
+      - ${SPIFFE_CLIENT_SOCKET_DIR:-/run/spire-agent-client}:/run/spire/agent/public
+    healthcheck: *agent_healthcheck
+
+  # The MCP server, built from the repository root like the main docker-compose.yml. It runs as the image's
+  # user, uid 65532, which spire/init.sh registers as spiffe://demo/mcp-server.
+  privx-mcp-server:
+    platform: linux/amd64
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile.glibc
+      # Host networking for the build, so `go mod download` uses the host's DNS setup.
+      network: host
+    image: spiffe-demo-privx-mcp-server
+    user: "65532:65532"
+    # Share the agent's PID namespace so the unix workload attestor can inspect this process.
+    pid: "service:spire-agent-server"
+    # Published on the loopback interface only, for the proxy on the host.
+    ports:
+      - "127.0.0.1:8181:8181"
+    depends_on:
+      spire-agent-server:
+        condition: service_healthy
+    volumes:
+      - agent-server-socket:/run/spire/agent/public:ro
+      # Host path from .env is the bind source; inside the container the key always lives here.
+      - ${PRIVX_RSA_KEY_FILE:?set PRIVX_RSA_KEY_FILE in .env}:/etc/privx-mcp/private-key.pem:ro
+    environment:
+      # [server]
+      SERVER_NAME: ${SERVER_NAME:-privx-mcp-spiffe-demo}
+      SERVER_PUBLIC_URL: ${SERVER_PUBLIC_URL:-https://localhost:8181}
+      SERVER_LISTEN_ADDR: ":8181"
+      SERVER_LOG_LEVEL: ${SERVER_LOG_LEVEL:-info}
+      SERVER_AUTH_MODE: spiffe
+
+      # [spiffe]
+      SPIFFE_SOCKET_PATH: /run/spire/agent/public/api.sock
+      SPIFFE_USERNAME: ${SPIFFE_USERNAME:?set SPIFFE_USERNAME in .env}
+      SPIFFE_ALLOWED_IDS: ${SPIFFE_ALLOWED_IDS:-spiffe://demo/mcp-proxy}
+
+      # [privx_auth]
+      PRIVX_PRIVX_BASE_URL: ${PRIVX_PRIVX_BASE_URL:?set PRIVX_PRIVX_BASE_URL in .env}
+      # The container path of the bind mount above, not the host path from .env.
+      PRIVX_RSA_KEY_FILE: /etc/privx-mcp/private-key.pem
+      PRIVX_RSA_KEY_ID: ${PRIVX_RSA_KEY_ID:?set PRIVX_RSA_KEY_ID in .env}
+      PRIVX_AUDIENCE: ${PRIVX_AUDIENCE:-}
+      PRIVX_TOKEN_ISSUER: ${PRIVX_TOKEN_ISSUER:-}
+      PRIVX_SUBJECT_FORMAT: ${PRIVX_SUBJECT_FORMAT:-}
+      PRIVX_API_OAUTH_CLIENT_ID: ${PRIVX_API_OAUTH_CLIENT_ID:-}
+      PRIVX_API_OAUTH_CLIENT_SECRET: ${PRIVX_API_OAUTH_CLIENT_SECRET:-}
+      PRIVX_API_CLIENT_ID: ${PRIVX_API_CLIENT_ID:-}
+      PRIVX_API_CLIENT_SECRET: ${PRIVX_API_CLIENT_SECRET:-}
+
+      # [permissions]
+      PERMISSIONS_DEFAULT_READ_ONLY: ${PERMISSIONS_DEFAULT_READ_ONLY:-true}
+      PERMISSIONS_SOURCE_TYPE: ${PERMISSIONS_SOURCE_TYPE:?set PERMISSIONS_SOURCE_TYPE in .env}
+      PERMISSIONS_SESSION_CACHE_TTL: ${PERMISSIONS_SESSION_CACHE_TTL:-}
+      PERMISSIONS_REQUEST_WINDOW_SECONDS: ${PERMISSIONS_REQUEST_WINDOW_SECONDS:-}
+      PERMISSIONS_MAX_REQUESTS_PER_WINDOW: ${PERMISSIONS_MAX_REQUESTS_PER_WINDOW:-}
+
+volumes:
+  server-socket:
+  bundle:
+  token-server:
+  token-client:
+  agent-server-socket:

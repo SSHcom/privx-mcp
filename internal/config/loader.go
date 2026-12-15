@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/BurntSushi/toml"
+
+	"github.com/pmsshintegration/privx-mcp/internal/service/spiffe"
 )
 
 // tomlConfig mirrors the TOML file structure with snake_case field names.
@@ -16,6 +18,7 @@ type tomlConfig struct {
 		Name       string `toml:"name"`
 		PublicURL  string `toml:"public_url"`
 		ListenAddr string `toml:"listen_addr"`
+		HealthURI  string `toml:"health_uri"`
 		TLSCert    string `toml:"tls_cert_file"`
 		TLSKey     string `toml:"tls_key_file"`
 		// DisableLocalhostProtection controls
@@ -82,6 +85,13 @@ type tomlConfig struct {
 		IntrospectionClientID     string `toml:"introspection_client_id"`
 		IntrospectionClientSecret string `toml:"introspection_client_secret"`
 	} `toml:"oauth"`
+
+	SPIFFE struct {
+		SocketPath         string   `toml:"socket_path"`
+		SVIDTimeoutSeconds int      `toml:"svid_timeout_seconds"`
+		Username           string   `toml:"username"`
+		AllowedIDs         []string `toml:"allowed_ids"`
+	} `toml:"spiffe"`
 }
 
 // LoadConfig reads configuration in this order: TOML file (skipped if missing),
@@ -147,6 +157,7 @@ func tomlToConfig(tc *tomlConfig) (*Config, error) {
 			Name:                       tc.Server.Name,
 			PublicURL:                  tc.Server.PublicURL,
 			ListenAddr:                 tc.Server.ListenAddr,
+			HealthURI:                  tc.Server.HealthURI,
 			TLSCertFile:                tc.Server.TLSCert,
 			TLSKeyFile:                 tc.Server.TLSKey,
 			DisableLocalhostProtection: tc.Server.DisableLocalhostProtection,
@@ -196,7 +207,21 @@ func tomlToConfig(tc *tomlConfig) (*Config, error) {
 			IntrospectionClientID:     strings.TrimSpace(tc.OAuth.IntrospectionClientID),
 			IntrospectionClientSecret: tc.OAuth.IntrospectionClientSecret,
 		},
+		SPIFFE: SPIFFEConfig{
+			Config: spiffe.Config{
+				SocketPath:  strings.TrimSpace(tc.SPIFFE.SocketPath),
+				SVIDTimeout: time.Duration(tc.SPIFFE.SVIDTimeoutSeconds) * time.Second,
+			},
+			Username: strings.TrimSpace(tc.SPIFFE.Username),
+		},
 	}
+
+	allowedIDs, err := parseSPIFFEIDs("spiffe.allowed_ids", tc.SPIFFE.AllowedIDs)
+	if err != nil {
+		return nil, err
+	}
+
+	cfg.SPIFFE.AllowedIDs = allowedIDs
 
 	if err := assignTrimmedList("permissions.whitelist", tc.Permissions.Whitelist, &cfg.Permissions.Whitelist); err != nil {
 		return nil, err

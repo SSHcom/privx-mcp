@@ -31,13 +31,13 @@ metadata:
     alb.ingress.kubernetes.io/ssl-redirect: "443"
     # Backend is plain HTTP on the pod port.
     alb.ingress.kubernetes.io/backend-protocol: HTTP
-    # The app has no dedicated /healthz. The public RFC 9728 metadata route
-    # returns 200 without auth, so use it as the ALB target-group health check.
-    # (Do NOT use "/" or "/mcp" — those return 404/401 and would mark all
-    # targets unhealthy, causing the ALB to serve 503s.)
+    # Target-group health check on the server's unauthenticated health endpoint
+    # (server.health_uri, default /healthz). Keep the two in step. (Do NOT use
+    # "/" or "/mcp" — those return 404/401 and would mark all targets
+    # unhealthy, causing the ALB to serve 503s.)
     alb.ingress.kubernetes.io/healthcheck-protocol: HTTP
     alb.ingress.kubernetes.io/healthcheck-port: traffic-port
-    alb.ingress.kubernetes.io/healthcheck-path: /.well-known/oauth-protected-resource
+    alb.ingress.kubernetes.io/healthcheck-path: /healthz
     alb.ingress.kubernetes.io/success-codes: "200"
 spec:
   ingressClassName: alb

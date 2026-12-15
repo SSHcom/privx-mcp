@@ -7,13 +7,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"strings"
 	"time"
 
 	mcpauth "github.com/modelcontextprotocol/go-sdk/auth"
 
 	"github.com/pmsshintegration/privx-mcp/internal/auth/oauth"
-	"github.com/pmsshintegration/privx-mcp/internal/auth/oauth/wellknown"
 	"github.com/pmsshintegration/privx-mcp/internal/service/logging"
 )
 
@@ -44,19 +42,23 @@ func WithAPIKey(sum [32]byte, next http.Handler) http.Handler {
 // On every request the SDK middleware extracts the bearer token and asks the
 // verifier to validate it. The challenge is emitted for any auth failure —
 // missing header, non-Bearer scheme, expired token, bad signature, wrong
-// audience/issuer — so spec-compliant MCP clients re-run the RFC 9728
-// discovery flow and obtain a fresh token.
+// audience/issuer. When resourceMetadataURL is set the challenge names it, so
+// spec-compliant MCP clients re-run the RFC 9728 discovery flow and obtain a
+// fresh token; when it is empty the challenge is a plain "Bearer".
 //
 // On successful verification TokenInfo is stored on the request context and
 // *oauth.IdentityClaims are injected for the runtime ClaimsSource.
-func WithBearerVerification(publicURL string, verifier BearerVerifier, next http.Handler) http.Handler {
-	metadataURL := buildProtectedResourceMetadataURL(publicURL)
+func WithBearerVerification(resourceMetadataURL string, verifier BearerVerifier, next http.Handler) http.Handler {
 	require := mcpauth.RequireBearerToken(
 		tokenVerifier(verifier),
-		&mcpauth.RequireBearerTokenOptions{ResourceMetadataURL: metadataURL},
+		&mcpauth.RequireBearerTokenOptions{ResourceMetadataURL: resourceMetadataURL},
 	)
 
-	return require(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	verified := require(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if resourceMetadataURL == "" {
+			w.Header().Del("WWW-Authenticate")
+		}
+
 		if info := mcpauth.TokenInfoFromContext(r.Context()); info != nil {
 			if claims := oauth.ClaimsFromTokenExtra(info.Extra); claims != nil {
 				r = r.WithContext(oauth.ContextWithClaims(r.Context(), claims))
@@ -65,6 +67,17 @@ func WithBearerVerification(publicURL string, verifier BearerVerifier, next http
 
 		next.ServeHTTP(w, r)
 	}))
+
+	if resourceMetadataURL != "" {
+		return verified
+	}
+
+	// The SDK sends no challenge when it has no parameters, but a 401 must carry one (RFC 9110 §11.6.1). Set a plain
+	// Bearer challenge up front; the success path above removes it before the response is written.
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("WWW-Authenticate", "Bearer")
+		verified.ServeHTTP(w, r)
+	})
 }
 
 func tokenVerifier(verifier BearerVerifier) mcpauth.TokenVerifier {
@@ -120,10 +133,4 @@ func expirationFromClaims(claims *oauth.IdentityClaims) time.Time {
 	default:
 		return time.Time{}
 	}
-}
-
-// buildProtectedResourceMetadataURL derives the RFC 9728 metadata URL from the
-// server's public base URL.
-func buildProtectedResourceMetadataURL(publicURL string) string {
-	return strings.TrimRight(publicURL, "/") + wellknown.ProtectedResourceURL
 }

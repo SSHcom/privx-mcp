@@ -19,9 +19,11 @@ import (
 	"github.com/pmsshintegration/privx-mcp/internal/proxy/bridge"
 	"github.com/pmsshintegration/privx-mcp/internal/proxy/config"
 	"github.com/pmsshintegration/privx-mcp/internal/proxy/help"
+	"github.com/pmsshintegration/privx-mcp/internal/proxy/httpx"
 	"github.com/pmsshintegration/privx-mcp/internal/proxy/oauth"
 	"github.com/pmsshintegration/privx-mcp/internal/proxy/remote"
 	"github.com/pmsshintegration/privx-mcp/internal/service/logging"
+	"github.com/pmsshintegration/privx-mcp/internal/service/spiffe"
 	"github.com/pmsshintegration/privx-mcp/internal/version"
 )
 
@@ -79,74 +81,52 @@ func run() int {
 	runCtx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	client := oauth.NewHTTPClient(cfg.AllowHTTP)
+	var (
+		client *http.Client
+		sess   *oauth.Session
+	)
+
+	switch cfg.AuthMode {
+	case "spiffe":
+		if resetSession {
+			logging.Error("--reset-session applies only to auth_mode oauth")
+
+			return 1
+		}
+
+		mtlsClient, closeSource, err := startSPIFFE(runCtx, cfg)
+		if err != nil {
+			logging.Error("SPIFFE workload identity failed", "err", err)
+
+			return 1
+		}
+		defer closeSource()
+
+		client = mtlsClient
+	default:
+		client = oauth.NewHTTPClient(cfg.AllowHTTP)
+	}
 
 	var sessionProbe *connectSessionProbe
 	if connect {
 		client, sessionProbe = withConnectHeaderLogging(client, cfg.MCPURL)
 	}
 
-	discCtx, cancel := context.WithTimeout(runCtx, oauth.DiscoverTimeout)
-	discovered, err := oauth.Discover(discCtx, client, cfg.MCPURL, cfg.Client.Scopes, cfg.AllowHTTP)
-
-	cancel()
-
-	if err != nil {
-		logging.Error("oauth discovery failed", "err", err)
-
-		return 1
-	}
-
-	var sess *oauth.Session
-
-	if discovered.Unauthenticated {
-		logging.Info("MCP URL did not require authentication",
-			"mcp_url", cfg.MCPURL,
-			"unauthenticated", true,
-		)
-	} else {
-		logging.Info("oauth discovery complete",
-			"mcp_url", cfg.MCPURL,
-			"unauthenticated", false,
-			"resource", discovered.Resource,
-			"authorization_server", discovered.AuthorizationServer,
-			"authorization_endpoint", discovered.AuthorizationEndpoint,
-			"token_endpoint", discovered.TokenEndpoint,
-			"scopes", discovered.Scopes,
-		)
-
-		tokens, err := oauth.Obtain(runCtx, oauth.ObtainParams{
-			HTTP:         client,
-			Config:       cfg,
-			Discovered:   discovered,
-			ResetSession: resetSession,
-		})
+	if cfg.AuthMode == "oauth" {
+		sess, err = startOAuth(runCtx, client, cfg, resetSession)
 		if err != nil {
-			logging.Error("oauth token flow failed", "err", err)
+			logging.Error("oauth failed", "err", err)
 
 			return 1
 		}
-
-		sess, err = oauth.NewSession(oauth.SessionParams{
-			HTTP:       client,
-			Config:     cfg,
-			Discovered: discovered,
-			Tokens:     tokens,
-			Ephemeral:  resetSession,
-		})
-		if err != nil {
-			logging.Error("oauth session failed", "err", err)
-
-			return 1
-		}
-
-		logging.Info("oauth tokens ready",
-			"resource", discovered.Resource,
-			"expires_at", tokens.ExpiresAt.Format(time.RFC3339),
-		)
 	}
 
-	mcpHTTP := oauth.MCPHTTP(client, sess)
+	// MCP traffic has no overall timeout: its lifetime is governed by context. In spiffe mode there is no session, so no
+	// bearer header is sent.
+	mcpHTTP := httpx.WithoutTimeout(client)
+	if sess != nil {
+		mcpHTTP = oauth.MCPHTTP(client, sess)
+	}
 
 	params := remote.Params{
 		HTTP:    mcpHTTP,
@@ -163,7 +143,7 @@ func run() int {
 
 		if err != nil {
 			logConnectSessionMode(sessionProbe, cfg.MCPURL)
-			logging.Error("mcp connect failed", "err", err)
+			logConnectError(cfg, err)
 
 			return 1
 		}
@@ -184,7 +164,7 @@ func run() int {
 	openCancel()
 
 	if err != nil {
-		logging.Error("mcp connect failed", "err", err)
+		logConnectError(cfg, err)
 
 		return 1
 	}
@@ -205,6 +185,123 @@ func run() int {
 	logging.Info("proxy exiting")
 
 	return 0
+}
+
+// startSPIFFE gets the proxy's X.509-SVID from the local SPIRE Agent and returns a client that connects to the MCP server
+// with mTLS: it presents the SVID and accepts only a server with the SPIFFE ID in spiffe.server_id. The source keeps the
+// SVID rotated until the returned close function is called.
+func startSPIFFE(ctx context.Context, cfg *config.Config) (*http.Client, func(), error) {
+	source, err := spiffe.NewSource(ctx, cfg.SPIFFE)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	closeSource := func() {
+		if err := source.Close(); err != nil {
+			logging.Warn("close SPIFFE source", "err", err)
+		}
+	}
+
+	logging.Info("SPIFFE workload identity ready",
+		"spiffe_id", source.ID().String(),
+		"server_id", cfg.SPIFFEServerID.String(),
+		"mcp_url", cfg.MCPURL,
+		"socket_path", cfg.SPIFFE.SocketPath,
+	)
+
+	return httpx.NewMTLSClient(source.ClientTLSConfig(cfg.SPIFFEServerID)), closeSource, nil
+}
+
+// logConnectError logs a failed MCP connection. In spiffe mode a failed handshake has two usual causes, and the TLS
+// error alone does not say which side refused, so a hint names the setting to check.
+func logConnectError(cfg *config.Config, err error) {
+	hint := ""
+	if cfg.AuthMode == "spiffe" {
+		hint = spiffeConnectHint(cfg, err)
+	}
+
+	if hint == "" {
+		logging.Error("mcp connect failed", "err", err)
+
+		return
+	}
+
+	logging.Error("mcp connect failed", "err", err, "hint", hint)
+}
+
+// spiffeConnectHint matches error text rather than error types, because the MCP client may not keep the TLS error in
+// the error chain.
+func spiffeConnectHint(cfg *config.Config, err error) string {
+	msg := err.Error()
+
+	switch {
+	case strings.Contains(msg, "unexpected ID"):
+		return fmt.Sprintf("the MCP server presented a SPIFFE ID other than spiffe.server_id (%s)", cfg.SPIFFEServerID)
+	case strings.Contains(msg, "remote error: tls:"):
+		return "the MCP server refused the proxy's certificate: the proxy's SPIFFE ID must be in the server's spiffe.allowed_ids"
+	default:
+		return ""
+	}
+}
+
+// startOAuth discovers the MCP server's authorization server and returns a session with tokens, or nil when the server
+// does not require authentication. It runs the browser flow when no usable stored tokens exist.
+func startOAuth(ctx context.Context, client *http.Client, cfg *config.Config, resetSession bool) (*oauth.Session, error) {
+	discCtx, cancel := context.WithTimeout(ctx, oauth.DiscoverTimeout)
+	discovered, err := oauth.Discover(discCtx, client, cfg.MCPURL, cfg.Client.Scopes, cfg.AllowHTTP)
+
+	cancel()
+
+	if err != nil {
+		return nil, fmt.Errorf("discovery: %w", err)
+	}
+
+	if discovered.Unauthenticated {
+		logging.Info("MCP URL did not require authentication",
+			"mcp_url", cfg.MCPURL,
+			"unauthenticated", true,
+		)
+
+		return nil, nil
+	}
+
+	logging.Info("oauth discovery complete",
+		"mcp_url", cfg.MCPURL,
+		"unauthenticated", false,
+		"resource", discovered.Resource,
+		"authorization_server", discovered.AuthorizationServer,
+		"authorization_endpoint", discovered.AuthorizationEndpoint,
+		"token_endpoint", discovered.TokenEndpoint,
+		"scopes", discovered.Scopes,
+	)
+
+	tokens, err := oauth.Obtain(ctx, oauth.ObtainParams{
+		HTTP:         client,
+		Config:       cfg,
+		Discovered:   discovered,
+		ResetSession: resetSession,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("token flow: %w", err)
+	}
+
+	sess, err := oauth.NewSession(oauth.SessionParams{
+		HTTP:       client,
+		Config:     cfg,
+		Discovered: discovered,
+		Tokens:     tokens,
+		Ephemeral:  resetSession,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("session: %w", err)
+	}
+
+	logging.Info("oauth tokens ready",
+		"resource", discovered.Resource,
+		"expires_at", tokens.ExpiresAt.Format(time.RFC3339),
+	)
+
+	return sess, nil
 }
 
 func setupLogging(cfg *config.Config) (func(), error) {

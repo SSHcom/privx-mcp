@@ -72,7 +72,7 @@ func RegisterOAuthMetadata(mux *http.ServeMux, cfg OAuthMetadataConfig) error {
 		metadata["issuer"] = cfg.PublicURL
 
 		// Inject our local registration endpoint.
-		metadata["registration_endpoint"] = cfg.PublicURL + "/register"
+		metadata["registration_endpoint"] = cfg.PublicURL + DCRStubURL
 
 		// Ensure PKCE support is advertised. MCP clients (Kiro) require
 		// code_challenge_methods_supported to include S256.

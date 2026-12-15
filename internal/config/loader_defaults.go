@@ -5,6 +5,8 @@ import (
 	"time"
 
 	"github.com/BurntSushi/toml"
+
+	"github.com/pmsshintegration/privx-mcp/internal/service/spiffe"
 )
 
 func applyDefaults(cfg *Config, meta toml.MetaData) {
@@ -12,6 +14,7 @@ func applyDefaults(cfg *Config, meta toml.MetaData) {
 	applyPrivXAuthDefaults(cfg)
 	applyOAuthDefaults(cfg)
 	applyPermissionsDefaults(cfg, meta)
+	applySPIFFEDefaults(cfg, meta)
 }
 
 // apply<Section>Defaults sets default values for fields that are not yet configured.
@@ -23,6 +26,10 @@ func applyServerDefaults(cfg *Config, meta toml.MetaData) {
 
 	if cfg.Server.ListenAddr == "" {
 		cfg.Server.ListenAddr = listenAddrFromPublicURL(cfg.Server.PublicURL)
+	}
+
+	if cfg.Server.HealthURI == "" {
+		cfg.Server.HealthURI = "/healthz"
 	}
 
 	if cfg.Server.LogLevel == "" {
@@ -87,5 +94,12 @@ func applyPermissionsDefaults(cfg *Config, meta toml.MetaData) {
 
 	if !meta.IsDefined("permissions", "refresh_cooldown") {
 		cfg.Permissions.RefreshCooldown = time.Minute
+	}
+}
+
+// applySPIFFEDefaults sets the SVID timeout only when the key is absent, so an explicit 0 fails validation.
+func applySPIFFEDefaults(cfg *Config, meta toml.MetaData) {
+	if !meta.IsDefined("spiffe", "svid_timeout_seconds") {
+		cfg.SPIFFE.SVIDTimeout = spiffe.DefaultSVIDTimeout
 	}
 }

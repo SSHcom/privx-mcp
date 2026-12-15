@@ -2,8 +2,11 @@
 == privx-mcp-proxy ==
 
 Stdio-to-streamable-HTTP proxy for PrivX MCP. The MCP client starts this binary
-as a local process; the proxy talks to the remote /mcp URL over HTTP and handles
-the OIDC browser login for a confidential client.
+as a local process; the proxy talks to the remote /mcp URL over HTTP. auth_mode
+selects how it authenticates:
+
+  oauth    (default) OIDC browser login for a confidential client
+  spiffe   mTLS with the proxy's X.509-SVID from the local SPIRE Agent
 
 Usage
 -----
@@ -15,22 +18,23 @@ Usage
   privx-mcp-proxy --version
 
   --connect         Connect to mcp_url, list tools, and exit
-  --reset-session   Ignore saved tokens and log in again
+  --reset-session   Ignore saved tokens and log in again (oauth only)
   --help            Show this help (no config, no network)
   --version         Print version lines (no config, no network)
 
---connect is a smoke test: discovery, OAuth if needed, then initialize +
-tools/list. A browser may open on the first login. Later starts reuse tokens
-from $PRIVX_MCP_PROXY_AUTH_DIR or ~/.mcp-auth/privx-mcp-proxy-v1.
+--connect is a smoke test: discovery, OAuth if needed (or the SPIFFE mTLS
+handshake), then initialize + tools/list. In oauth mode a browser may open on
+the first login. Later starts reuse tokens from $PRIVX_MCP_PROXY_AUTH_DIR or
+~/.mcp-auth/privx-mcp-proxy-v1.
 
---reset-session does not read or write the token file. The browser opens with
+--reset-session applies only to auth_mode oauth. It does not read or write the token file. The browser opens with
 prompt=login so the IdP does not reuse its own session. Tokens for this
 process stay in memory until the client closes stdio. A later start without
 the flag uses the file again. Leave the flag in the client args to sign in
 on every launch.
 
-Proxy TOML
-----------
+Proxy TOML (oauth)
+------------------
 
 Copy privx-mcp-proxy-example.toml (from the Git repository), set mcp_url and [client], and keep the file
 out of git. allow_http applies only to mcp_url (not the OAuth callback).
@@ -51,6 +55,23 @@ Register http://{callback.host}:{callback.port}{callback.path} with the IdP.
   client_secret = "<client-secret>"
   scopes = ["openid", "profile", "email", "offline_access"]
   token_endpoint_auth_method = "client_secret_post"
+
+Proxy TOML (spiffe)
+-------------------
+
+The proxy gets its X.509-SVID from the SPIRE Agent at socket_path and accepts
+only a server that presents server_id. mcp_url must be https; [callback],
+[client] and allow_http = true are rejected. No browser login and no
+Authorization header. Run the proxy as a dedicated user that only it uses.
+
+  mcp_url = "https://mcp.example.example/mcp"
+  auth_mode = "spiffe"
+  log_level = "info"
+
+  [spiffe]
+  socket_path = "/run/spire-agent-client/api.sock"
+  server_id = "spiffe://example.org/mcp-server"
+  svid_timeout_seconds = 30
 
 Client config
 -------------

@@ -5,13 +5,14 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/pmsshintegration/privx-mcp/internal/utils"
 )
 
 // applyEnvOverrides overrides config fields with environment variable values.
 // Env vars take precedence over TOML values. Names follow TOML sections
-// (SERVER_, PRIVX_, OAUTH_, PERMISSIONS_).
+// (SERVER_, PRIVX_, OAUTH_, PERMISSIONS_, SPIFFE_).
 func applyEnvOverrides(cfg *Config) error {
 	if v := os.Getenv("SERVER_NAME"); v != "" {
 		cfg.Server.Name = v
@@ -23,6 +24,10 @@ func applyEnvOverrides(cfg *Config) error {
 
 	if v := os.Getenv("SERVER_LISTEN_ADDR"); v != "" {
 		cfg.Server.ListenAddr = v
+	}
+
+	if v := os.Getenv("SERVER_HEALTH_URI"); v != "" {
+		cfg.Server.HealthURI = v
 	}
 
 	if v := os.Getenv("SERVER_LOG_FILE"); v != "" {
@@ -186,6 +191,32 @@ func applyEnvOverrides(cfg *Config) error {
 
 	if err := setBoolFromEnv("PERMISSIONS_SENSITIVE_DATA_TOOLS_ALLOW_NON_ADMIN", &cfg.Permissions.SensitiveDataToolsAllowNonAdmin); err != nil {
 		return err
+	}
+
+	if v := os.Getenv("SPIFFE_SOCKET_PATH"); v != "" {
+		cfg.SPIFFE.SocketPath = strings.TrimSpace(v)
+	}
+
+	if v := os.Getenv("SPIFFE_SVID_TIMEOUT_SECONDS"); v != "" {
+		seconds, err := strconv.Atoi(v)
+		if err != nil {
+			return fmt.Errorf("SPIFFE_SVID_TIMEOUT_SECONDS: %w (got %q)", err, v)
+		}
+
+		cfg.SPIFFE.SVIDTimeout = time.Duration(seconds) * time.Second
+	}
+
+	if v := os.Getenv("SPIFFE_USERNAME"); v != "" {
+		cfg.SPIFFE.Username = strings.TrimSpace(v)
+	}
+
+	if v := os.Getenv("SPIFFE_ALLOWED_IDS"); v != "" {
+		ids, err := parseSPIFFEIDs("SPIFFE_ALLOWED_IDS", strings.Split(v, ","))
+		if err != nil {
+			return err
+		}
+
+		cfg.SPIFFE.AllowedIDs = ids
 	}
 
 	// OIDC provider

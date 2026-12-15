@@ -4,9 +4,10 @@
 # Startup discovery uses mcp_url (probe + RFC 9728) and optional [client].scopes.
 
 mcp_url = "https://mcp.example.example/mcp"
+auth_mode = "oauth"   # oauth (default) or spiffe
 allow_http = false
-log_level = "info"
-# log_file = ""
+# log_level = "debug" # Default level is "info"
+
 
 [callback]
 host = "localhost"
@@ -20,3 +21,13 @@ client_secret = ""
 scopes = []
 # Required when both client_id and client_secret are set:
 # token_endpoint_auth_method = "client_secret_post"
+
+# --- auth_mode = "spiffe" ---
+# Set auth_mode = "spiffe", remove [callback] and [client], and uncomment [spiffe].
+# The proxy gets an X.509-SVID from the local SPIRE Agent and connects to mcp_url with mTLS: no browser login and no
+# bearer token. mcp_url must be https (also for localhost) and allow_http must be false. --reset-session is refused.
+# See deploy/spiffe/README.md for a demo setup.
+#[spiffe]
+#socket_path = "/run/spire-agent-client/api.sock"   # the agent's Workload API socket, absolute path
+#server_id = "spiffe://example.org/mcp-server"      # required: the only SPIFFE ID accepted from the MCP server
+#svid_timeout_seconds = 30                          # startup fails if no SVID arrives within this time

@@ -1,0 +1,9 @@
+# The SPIRE Server image has no shell, so the init job copies the spire-server CLI into a small Alpine image.
+ARG SPIRE_VERSION=1.16.0
+FROM ghcr.io/spiffe/spire-server:${SPIRE_VERSION} AS spire
+
+FROM alpine:3.22
+COPY --from=spire /opt/spire/bin/spire-server /usr/local/bin/spire-server
+COPY init.sh /usr/local/bin/init.sh
+RUN chmod 0755 /usr/local/bin/init.sh
+ENTRYPOINT ["/usr/local/bin/init.sh"]

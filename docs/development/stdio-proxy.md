@@ -9,7 +9,7 @@ The proxy is a CLI MCP **client** of the that provides stdio access to agents.
 | `cmd/privx-mcp-proxy/`   | CLI, config path, process exit                        |
 | `internal/proxy/config/` | Load/validate the single TOML file                    |
 | `internal/proxy/oauth/`  | Discovery, PKCE, callback, tokens, in-process refresh |
-| `internal/proxy/httpx/`  | HTTP client: timeouts, allow-http                     |
+| `internal/proxy/httpx/`  | HTTP client: timeouts, allow-http, https-only mTLS    |
 | `internal/proxy/remote/` | Streamable HTTP client wiring (Go MCP SDK)            |
 | `internal/proxy/bridge/` | Stdio ↔ remote tool forwarding                        |
 | `internal/proxy/store/`  | On-disk tokens, keyed by server identity              |
@@ -29,16 +29,21 @@ task build   # choose "MCP proxy" at the first prompt
 
 ## Tests
 
-- `go test` uses `httptest` only.
+- `go test` uses `httptest` only. The `spiffe` tests use the fake Workload API in `internal/testutil/fakeworkloadapi`, and the end-to-end tests in `cmd/privx-mcp-proxy` run the real server in `spiffe` mode from `internal/testutil/spiffeserver`.
 - Unit tests must not call live PrivX or Keycloak.
 
 ## Features
 
 Config:
 
-- One TOML file: `mcp_url`, `allow_http`, `log_level` / `log_file`, `[callback]`, static `[client]`.
+- One TOML file: `mcp_url`, `auth_mode`, `allow_http`, `log_level` / `log_file`, and `[callback]` with static `[client]` for `oauth`, or `[spiffe]` for `spiffe`.
 
-Auth:
+Auth modes:
+
+- `oauth` (default): the OIDC flow below.
+- `spiffe`: no OAuth. The proxy gets its X.509-SVID from the local SPIRE Agent (`[spiffe] socket_path`) and connects with mTLS. It accepts only a server whose SPIFFE ID is `[spiffe] server_id`; this replaces the hostname check. The client (`httpx.NewMTLSClient`) is https-only, loopback included, and follows redirects only to the same host over `https`. No `Authorization` header is sent. The TLS settings read the current SVID on each handshake, so rotation needs no restart. On a failed handshake the proxy logs a hint and exits. `--reset-session` is refused. Setup and demo: `deploy/spiffe/README.md`; design: `SPIFFE.md`.
+
+OAuth (`auth_mode = "oauth"`):
 
 - Discovery via RFC 9728 protected-resource metadata and authorization-server metadata; unauthenticated `/mcp` is supported.
 - Static confidential client with authorization code + PKCE.
@@ -61,7 +66,7 @@ Transport:
 
 `--connect` diagnostics:
 
-- Logs request/response headers during discovery, MCP connect and list, with sensitive headers redacted.
+- Logs request/response headers during discovery, MCP connect and list, with sensitive headers redacted. In `spiffe` mode the requests go through the same mTLS client.
 - Prints the inferred mode (`stateless`, `sessioned` or `unknown`) based on `Mcp-Session-Id`.
 
 ## Not implemented

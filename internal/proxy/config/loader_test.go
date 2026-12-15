@@ -3,7 +3,9 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 )
 
 func TestLoad_RequiresPath(t *testing.T) {
@@ -134,4 +136,76 @@ func writeTOML(t *testing.T, body string) string {
 	}
 
 	return path
+}
+
+func TestLoad_SPIFFE(t *testing.T) {
+	path := writeTOML(t, `
+mcp_url = "https://mcp.example.example/mcp"
+auth_mode = "spiffe"
+
+[spiffe]
+socket_path = "/run/spire-agent-client/api.sock"
+server_id = "spiffe://demo/mcp-server"
+`)
+
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+
+	if cfg.AuthMode != "spiffe" {
+		t.Errorf("AuthMode = %q", cfg.AuthMode)
+	}
+
+	if cfg.SPIFFE.SocketPath != "/run/spire-agent-client/api.sock" || cfg.SPIFFE.SVIDTimeout != 30*time.Second {
+		t.Errorf("SPIFFE = %+v", cfg.SPIFFE)
+	}
+
+	if got := cfg.SPIFFEServerID.String(); got != "spiffe://demo/mcp-server" {
+		t.Errorf("SPIFFEServerID = %q", got)
+	}
+}
+
+func TestLoad_AuthModeDefaultsToOAuth(t *testing.T) {
+	path := writeTOML(t, `mcp_url = "https://mcp.example.example/mcp"`)
+
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+
+	if cfg.AuthMode != "oauth" {
+		t.Errorf("AuthMode = %q, want oauth", cfg.AuthMode)
+	}
+}
+
+func TestLoad_AuthModeRejected(t *testing.T) {
+	const spiffeSection = "\n[spiffe]\nsocket_path = \"/run/api.sock\"\nserver_id = \"spiffe://demo/mcp-server\"\n"
+	const noServerID = "\n[spiffe]\nsocket_path = \"/run/api.sock\"\n"
+
+	tests := []struct {
+		name string
+		body string
+		want string
+	}{
+		{"unknown mode", `mcp_url = "https://mcp.example.example/mcp"` + "\nauth_mode = \"m2m\"", "auth_mode must be oauth or spiffe"},
+		{"spiffe section in oauth", `mcp_url = "https://mcp.example.example/mcp"` + spiffeSection, "[spiffe] must be absent when auth_mode is oauth"},
+		{"spiffe without section", `mcp_url = "https://mcp.example.example/mcp"` + "\nauth_mode = \"spiffe\"", "spiffe.socket_path is required"},
+		{"spiffe zero timeout", `mcp_url = "https://mcp.example.example/mcp"` + "\nauth_mode = \"spiffe\"" + spiffeSection + "svid_timeout_seconds = 0", "spiffe.svid_timeout_seconds must be positive"},
+		{"spiffe with client", `mcp_url = "https://mcp.example.example/mcp"` + "\nauth_mode = \"spiffe\"\n[client]\nclient_id = \"proxy\"" + spiffeSection, "[callback] and [client] must be absent"},
+		{"spiffe with callback", `mcp_url = "https://mcp.example.example/mcp"` + "\nauth_mode = \"spiffe\"\n[callback]\nport = 4444" + spiffeSection, "[callback] and [client] must be absent"},
+		{"spiffe without server_id", `mcp_url = "https://mcp.example.example/mcp"` + "\nauth_mode = \"spiffe\"" + noServerID, "spiffe.server_id is required"},
+		{"server_id not a SPIFFE ID", `mcp_url = "https://mcp.example.example/mcp"` + "\nauth_mode = \"spiffe\"" + noServerID + "server_id = \"mcp-server\"", "spiffe.server_id: \"mcp-server\" is not a SPIFFE ID"},
+		{"server_id bare trust domain", `mcp_url = "https://mcp.example.example/mcp"` + "\nauth_mode = \"spiffe\"" + noServerID + "server_id = \"spiffe://demo\"", "has no path"},
+		{"spiffe over http", `mcp_url = "http://localhost:8181/mcp"` + "\nauth_mode = \"spiffe\"" + spiffeSection, "mcp_url must use https"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := Load(writeTOML(t, tt.body))
+			if err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Fatalf("Load() error = %v, want %q", err, tt.want)
+			}
+		})
+	}
 }

@@ -3,8 +3,11 @@ package config
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/BurntSushi/toml"
+
+	"github.com/pmsshintegration/privx-mcp/internal/service/spiffe"
 )
 
 type tomlConfig struct {
@@ -12,6 +15,7 @@ type tomlConfig struct {
 	AllowHTTP bool   `toml:"allow_http"`
 	LogLevel  string `toml:"log_level"`
 	LogFile   string `toml:"log_file"`
+	AuthMode  string `toml:"auth_mode"`
 
 	Callback struct {
 		Host               string `toml:"host"`
@@ -26,6 +30,12 @@ type tomlConfig struct {
 		Scopes                  []string `toml:"scopes"`
 		TokenEndpointAuthMethod string   `toml:"token_endpoint_auth_method"`
 	} `toml:"client"`
+
+	SPIFFE struct {
+		SocketPath         string `toml:"socket_path"`
+		SVIDTimeoutSeconds int    `toml:"svid_timeout_seconds"`
+		ServerID           string `toml:"server_id"`
+	} `toml:"spiffe"`
 }
 
 // Load reads configuration from path, applies defaults, then validates.
@@ -36,12 +46,21 @@ func Load(path string) (*Config, error) {
 
 	var tc tomlConfig
 
-	if _, err := toml.DecodeFile(path, &tc); err != nil {
+	meta, err := toml.DecodeFile(path, &tc)
+	if err != nil {
 		return nil, fmt.Errorf("failed to read config file %q: %w", path, err)
 	}
 
 	cfg := tomlToConfig(&tc)
+	cfg.hasCallback = meta.IsDefined("callback")
+	cfg.hasClient = meta.IsDefined("client")
+	cfg.hasSPIFFE = meta.IsDefined("spiffe")
+
 	applyDefaults(cfg)
+
+	if !meta.IsDefined("spiffe", "svid_timeout_seconds") {
+		cfg.SPIFFE.SVIDTimeout = spiffe.DefaultSVIDTimeout
+	}
 
 	if err := validate(cfg); err != nil {
 		return nil, err
@@ -61,6 +80,7 @@ func tomlToConfig(tc *tomlConfig) *Config {
 		AllowHTTP: tc.AllowHTTP,
 		LogLevel:  strings.TrimSpace(tc.LogLevel),
 		LogFile:   strings.TrimSpace(tc.LogFile),
+		AuthMode:  strings.TrimSpace(tc.AuthMode),
 		Callback: CallbackConfig{
 			Host:               strings.TrimSpace(tc.Callback.Host),
 			Port:               tc.Callback.Port,
@@ -73,12 +93,21 @@ func tomlToConfig(tc *tomlConfig) *Config {
 			Scopes:                  scopes,
 			TokenEndpointAuthMethod: strings.TrimSpace(tc.Client.TokenEndpointAuthMethod),
 		},
+		SPIFFE: spiffe.Config{
+			SocketPath:  strings.TrimSpace(tc.SPIFFE.SocketPath),
+			SVIDTimeout: time.Duration(tc.SPIFFE.SVIDTimeoutSeconds) * time.Second,
+		},
+		spiffeServerID: strings.TrimSpace(tc.SPIFFE.ServerID),
 	}
 }
 
 func applyDefaults(cfg *Config) {
 	if cfg.LogLevel == "" {
 		cfg.LogLevel = defaultLogLevel
+	}
+
+	if cfg.AuthMode == "" {
+		cfg.AuthMode = defaultAuthMode
 	}
 
 	if cfg.Callback.Host == "" {
