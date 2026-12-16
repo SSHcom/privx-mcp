@@ -1,6 +1,6 @@
 # Running the SPIFFE demo
 
-This guide runs the demo step by step. For what each component does, see [how-it-works.md](how-it-works.md). Run every command in `deploy/spiffe` unless stated otherwise.
+This guide runs the demo step by step. If you only want the commands, see the [quick start](quick-start.md). For what each component does, see [how-it-works.md](how-it-works.md). Run every command in `deploy/spiffe` unless stated otherwise.
 
 ## Prerequisites
 
