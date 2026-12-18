@@ -1,4 +1,4 @@
-# SPIFFE demo
+# SPIFFE/Spire demo
 
 > **Note** 
 >
@@ -14,9 +14,9 @@
 - [Security](docs/security.md): what the setup protects, and which shortcuts must not be copied to production.
 - [Testing](docs/testing.md): see wrong callers being refused.
 
-## What is SPIFFE?
+## What is SPIFFE and Spire?
 
-SPIFFE (Secure Production Identity Framework For Everyone) is an open standard for giving software its own identity.
+SPIFFE (Secure Production Identity Framework For Everyone) is an open standard for giving software its own identity. SPIFFE itself is only the specification. The software that implements it in this demo is **SPIRE** (the SPIFFE Runtime Environment), the reference implementation of the standard.
 
 People prove who they are when they sign in. Programs also need to prove who they are when they talk to each other, and this is usually done with a password or a secret key stored in a file. Such secrets can be copied, are often shared, and tend to stay valid for a long time.
 
@@ -65,7 +65,7 @@ SPIFFE covers the link between the proxy and the server. The server connects to 
 
 ## How are identities provided?
 
-SPIFFE is the standard, and the demo uses SPIRE, the reference implementation of it. SPIRE splits the "identity service" above into two parts:
+SPIRE, the SPIFFE implementation used in the demo, splits the "identity service" above into two parts:
 
 - **SPIRE Server:** the identity server. It holds the registrations and runs the certificate authority that signs the identities.
 - **SPIRE Agent:** runs on each machine where programs need identities. It checks which program is asking and hands that program its identity.
@@ -95,10 +95,18 @@ The interface the program uses is called the Workload API. The program sends no 
 
 A copy of the certificate alone is useless. When two programs connect, each shows its certificate and uses its private key to prove that the certificate is its own. Each also checks that the SPIRE Server signed the other's certificate and that the SPIFFE ID in it is the one it expects.
 
-Two checks happen before a program gets an identity:
+### What makes an identity trustworthy?
 
-1. **The agent proves itself to the server.** The server accepts an agent only if it can show that it runs on a machine the server trusts.
-2. **The agent checks the program.** It asks the operating system or platform about the calling process, such as which user it runs as, and compares the answer with the registrations.
+An identity is only worth as much as the checks made before it is handed out. There are two, and a program gets its identity only if both succeed:
+
+1. **The agent proves that the host is eligible.** The agent must show the SPIRE Server that it runs on a machine the server trusts. Until it has done so, no program on that machine can get an identity.
+2. **The program proves itself through the user that owns its process.** The program presents nothing itself. The agent asks the operating system which user the calling process runs as, and the program gets an identity only if that user is registered for it. In the demo, one specific user is registered for the proxy and one for the MCP server.
+
+Together they say: *this process runs as an allowed user, on an eligible host*. The right user on an unknown host gets nothing, and neither does the wrong user on an eligible host.
+
+This also shows what the trust depends on. Every process of an allowed user can get the identity, so that user should be used for nothing else, and whoever can become that user (root, for example) can get the identity too. See [Security](docs/security.md).
+
+> **In the demo, the first check is weaker.** The agents use join tokens, which prove that the agent was given a token, not which machine it runs on. In production, use a method that proves the host itself, such as the ones listed below.
 
 ### Why have agents?
 
