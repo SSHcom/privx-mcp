@@ -5,11 +5,12 @@
 .vscode
 bin
 docs
+deploy/spiffe
 research_do_not_search
 *.md
-*.pem
+**/*.pem
 *.key
-.env
+**/.env
 privx-mcp-config.toml
 privx-mcp-config.toml.*
 privx-mcp-config-m2m*

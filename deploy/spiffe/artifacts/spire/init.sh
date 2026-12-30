@@ -1,13 +1,13 @@
 #!/bin/sh
 # One-shot SPIRE setup for the demo: exports the trust bundle, issues one join token per agent and registers the MCP server and the proxy.
-# CLIENT_UID is the uid of the host user that runs the proxy.
-# NOT SAFE FOR PRODUCTION: the join tokens are written to Docker volumes. See docs/security.md.
+# CLIENT_UID is the uid of the user that runs the proxy, on the host where the proxy runs.
+# NOT SAFE FOR PRODUCTION: the join tokens are written to Docker volumes.
 set -eu
 
 SOCK=/run/spire/server/api.sock
 TD=spiffe://demo
 
-# The proxy runs on the host as this uid. Its agent shares the host's PID namespace, so it sees host uids.
+# The proxy runs directly on its host as this uid. Its agent shares that host's PID namespace, so it sees host uids.
 case "${CLIENT_UID:-}" in
     '' | *[!0-9]*) echo "CLIENT_UID must be a numeric uid, got '${CLIENT_UID:-}'" >&2; exit 1 ;;
 esac

@@ -1,0 +1,35 @@
+# Proxy host of the SPIFFE demo, when the MCP server runs on a different host: the SPIRE Agent that gives the proxy its identity.
+# Start it with ./start.sh. The enrollment/ directory comes from issue-proxy-enrollment.sh on the server host.
+name: spiffe-demo-proxy
+
+services:
+
+  # Serves workloads on the host, so it shares the host's PID namespace: the unix workload attestor
+  # must see the calling process in /proc. Its socket is a bind mount, so host processes can reach it.
+  spire-agent-client:
+    image: ghcr.io/spiffe/spire-agent:1.16.0
+    command:
+      - -config
+      - /opt/spire/conf/agent/agent.conf
+      - -serverAddress
+      - ${SPIRE_SERVER_ADDRESS:?set SPIRE_SERVER_ADDRESS in .env}
+      - -trustBundle
+      - /run/spire/enrollment/bundle.crt
+      - -joinTokenFile
+      - /run/spire/enrollment/token
+    pid: host
+    volumes:
+      - ./spire/agent.conf:/opt/spire/conf/agent/agent.conf:ro
+      # Fail instead of creating an empty directory when the enrollment files have not been copied here.
+      - type: bind
+        source: ./enrollment
+        target: /run/spire/enrollment
+        read_only: true
+        bind:
+          create_host_path: false
+      - ${SPIFFE_CLIENT_SOCKET_DIR:-/run/spire-agent-client}:/run/spire/agent/public
+    healthcheck:
+      test: ["CMD", "/opt/spire/bin/spire-agent", "healthcheck", "-socketPath", "/run/spire/agent/public/api.sock"]
+      interval: 2s
+      timeout: 3s
+      retries: 30

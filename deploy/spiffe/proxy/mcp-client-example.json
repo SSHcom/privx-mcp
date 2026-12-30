@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "privx-spiffe": {
+      "command": "/usr/bin/sudo",
+      "args": ["-n", "-u", "spiffe-client", "/home/DATA/SSH/privx-mcp/deploy/spiffe/proxy/privx-mcp-proxy", "/home/DATA/SSH/privx-mcp/deploy/spiffe/proxy/proxy-spiffe.toml"]
+    }
+  }
+}

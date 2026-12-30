@@ -1,6 +1,7 @@
-# SPIFFE demo: two SPIRE Agents enrolled with join tokens, the MCP server in a container and the proxy on the host.
-# See README.md in this folder. Run `docker compose down -v` before each new `up`: join tokens can be used only once.
-# Set CLIENT_UID (the uid of the host user that runs the proxy) and the PrivX settings in a .env file next to this one.
+# Server host of the SPIFFE demo, when the proxy runs on a different host: the MCP server, the SPIRE Server and the MCP server's agent.
+# Start it with ./start.sh: join tokens can be used only once, so the stack must be taken down with its volumes before each start.
+#
+# The services are the same as in combined.yml. Change both: check-dist.py allows only the published ports to differ.
 name: spiffe-demo
 
 services:
@@ -10,6 +11,9 @@ services:
     # Root so the server can create its socket in the shared volume. Demo only.
     user: "0:0"
     command: ["-config", "/opt/spire/conf/server/server.conf"]
+    # The agent on the proxy host connects here to enroll and to get certificates.
+    ports:
+      - "${SPIFFE_BIND_ADDRESS:?set SPIFFE_BIND_ADDRESS in .env}:8081:8081"
     volumes:
       - ./spire/server.conf:/opt/spire/conf/server/server.conf:ro
       - server-socket:/run/spire/server
@@ -27,7 +31,7 @@ services:
       spire-server:
         condition: service_healthy
     environment:
-      CLIENT_UID: ${SPIFFE_CLIENT_UID:-}
+      CLIENT_UID: ${SPIFFE_CLIENT_UID:?set SPIFFE_CLIENT_UID in .env}
     volumes:
       - server-socket:/run/spire/server
       - bundle:/run/spire/bundle
@@ -45,44 +49,23 @@ services:
       - bundle:/run/spire/bundle:ro
       - token-server:/run/spire/token:ro
       - agent-server-socket:/run/spire/agent/public
-    healthcheck: &agent_healthcheck
+    healthcheck:
       test: ["CMD", "/opt/spire/bin/spire-agent", "healthcheck", "-socketPath", "/run/spire/agent/public/api.sock"]
       interval: 2s
       timeout: 3s
       retries: 30
 
-  # Serves workloads on the host, so it shares the host's PID namespace: the unix workload attestor
-  # must see the calling process in /proc. Its socket is a bind mount, so host processes can reach it.
-  spire-agent-client:
-    image: ghcr.io/spiffe/spire-agent:1.16.0
-    command: ["-config", "/opt/spire/conf/agent/agent.conf", "-joinTokenFile", "/run/spire/token/token"]
-    pid: host
-    depends_on:
-      spire-init:
-        condition: service_completed_successfully
-    volumes:
-      - ./spire/agent.conf:/opt/spire/conf/agent/agent.conf:ro
-      - bundle:/run/spire/bundle:ro
-      - token-client:/run/spire/token:ro
-      - ${SPIFFE_CLIENT_SOCKET_DIR:-/run/spire-agent-client}:/run/spire/agent/public
-    healthcheck: *agent_healthcheck
-
-  # The MCP server, built from the repository root like the main docker-compose.yml. It runs as the image's
+  # The MCP server. build-dist.sh builds the image, and no registry has it. It runs as the image's
   # user, uid 65532, which spire/init.sh registers as spiffe://demo/mcp-server.
   privx-mcp-server:
     platform: linux/amd64
-    build:
-      context: ../..
-      dockerfile: deploy/docker/Dockerfile.glibc
-      # Host networking for the build, so `go mod download` uses the host's DNS setup.
-      network: host
     image: spiffe-demo-privx-mcp-server
+    pull_policy: never
     user: "65532:65532"
     # Share the agent's PID namespace so the unix workload attestor can inspect this process.
     pid: "service:spire-agent-server"
-    # Published on the loopback interface only, for the proxy on the host.
     ports:
-      - "127.0.0.1:8181:8181"
+      - "${SPIFFE_BIND_ADDRESS:?set SPIFFE_BIND_ADDRESS in .env}:8181:8181"
     depends_on:
       spire-agent-server:
         condition: service_healthy
