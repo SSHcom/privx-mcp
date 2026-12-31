@@ -1,14 +1,13 @@
 #!/usr/bin/env bash
-# Installs the sudo rule that install-proxy.sh wrote to deploy/spiffe/proxy/ as /etc/sudoers.d/privx-mcp-proxy.
-# Run with sudo from anywhere: sudo deploy/spiffe/install-sudoers.sh
+# Installs the sudo rule that install-proxy.sh wrote to /opt/privx-mcp-spiffe/ as /etc/sudoers.d/privx-mcp-proxy.
+# Usage: sudo ./install-sudoers.sh
 set -euo pipefail
 
 die() { echo "error: $*" >&2; exit 1; }
 
 [[ $EUID -eq 0 ]] || die "run with sudo: sudo $0"
 
-script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
-out_dir="$script_dir/proxy"
+out_dir=/opt/privx-mcp-spiffe
 src="$out_dir/privx-mcp-proxy.sudoers"
 bin_path="$out_dir/privx-mcp-proxy"
 dest="/etc/sudoers.d/privx-mcp-proxy"

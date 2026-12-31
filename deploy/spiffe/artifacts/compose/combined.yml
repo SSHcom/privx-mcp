@@ -1,6 +1,7 @@
-# SPIFFE demo: two SPIRE Agents enrolled with join tokens, the MCP server in a container and the proxy on the host.
-# See README.md in this folder. Run `docker compose down -v` before each new `up`: join tokens can be used only once.
-# Set CLIENT_UID (the uid of the host user that runs the proxy) and the PrivX settings in a .env file next to this one.
+# SPIFFE demo with everything on one host: two SPIRE Agents enrolled with join tokens, the MCP server in a container and the proxy on the host.
+# Start it with ./start.sh: join tokens can be used only once, so the stack must be taken down with its volumes before each start.
+#
+# mcp.yml repeats all services except spire-agent-client. Change both: check-dist.py allows only the published ports to differ.
 name: spiffe-demo
 
 services:
@@ -27,7 +28,7 @@ services:
       spire-server:
         condition: service_healthy
     environment:
-      CLIENT_UID: ${SPIFFE_CLIENT_UID:-}
+      CLIENT_UID: ${SPIFFE_CLIENT_UID:?set SPIFFE_CLIENT_UID in .env}
     volumes:
       - server-socket:/run/spire/server
       - bundle:/run/spire/bundle
@@ -67,16 +68,12 @@ services:
       - ${SPIFFE_CLIENT_SOCKET_DIR:-/run/spire-agent-client}:/run/spire/agent/public
     healthcheck: *agent_healthcheck
 
-  # The MCP server, built from the repository root like the main docker-compose.yml. It runs as the image's
+  # The MCP server. build-dist.sh builds the image, and no registry has it. It runs as the image's
   # user, uid 65532, which spire/init.sh registers as spiffe://demo/mcp-server.
   privx-mcp-server:
     platform: linux/amd64
-    build:
-      context: ../..
-      dockerfile: deploy/docker/Dockerfile.glibc
-      # Host networking for the build, so `go mod download` uses the host's DNS setup.
-      network: host
     image: spiffe-demo-privx-mcp-server
+    pull_policy: never
     user: "65532:65532"
     # Share the agent's PID namespace so the unix workload attestor can inspect this process.
     pid: "service:spire-agent-server"
@@ -108,9 +105,9 @@ services:
       # The container path of the bind mount above, not the host path from .env.
       PRIVX_RSA_KEY_FILE: /etc/privx-mcp/private-key.pem
       PRIVX_RSA_KEY_ID: ${PRIVX_RSA_KEY_ID:?set PRIVX_RSA_KEY_ID in .env}
-      PRIVX_AUDIENCE: ${PRIVX_AUDIENCE:-}
-      PRIVX_TOKEN_ISSUER: ${PRIVX_TOKEN_ISSUER:-}
-      PRIVX_SUBJECT_FORMAT: ${PRIVX_SUBJECT_FORMAT:-}
+      PRIVX_AUDIENCE: ${PRIVX_AUDIENCE:?set PRIVX_AUDIENCE in .env}
+      PRIVX_TOKEN_ISSUER: ${PRIVX_TOKEN_ISSUER:?set PRIVX_TOKEN_ISSUER in .env}
+      PRIVX_SUBJECT_FORMAT: ${PRIVX_SUBJECT_FORMAT:?set PRIVX_SUBJECT_FORMAT in .env}
       PRIVX_API_OAUTH_CLIENT_ID: ${PRIVX_API_OAUTH_CLIENT_ID:-}
       PRIVX_API_OAUTH_CLIENT_SECRET: ${PRIVX_API_OAUTH_CLIENT_SECRET:-}
       PRIVX_API_CLIENT_ID: ${PRIVX_API_CLIENT_ID:-}

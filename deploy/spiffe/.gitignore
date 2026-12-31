@@ -1,5 +1,2 @@
 .env
-.pem
-bin/
-proxy/
-
+/dist/

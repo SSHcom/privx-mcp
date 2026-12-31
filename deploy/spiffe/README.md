@@ -1,4 +1,4 @@
-# SPIFFE demo
+# SPIFFE/Spire demo
 
 > **Note** 
 >
@@ -6,17 +6,17 @@
 >
 > The rest of the documentation, both in this document and in the others, is more technical and expects at least a rudimentary understanding of SPIFFE.
 
+**To set up and run the demo**, go to [Choose a setup](#choose-a-setup).
+
 **Other documents:**
 
-- [Quick start](docs/quick-start.md): the shortest way to get the demo running.
-- [Running the demo](docs/setup.md): set up and start the demo step by step.
-- [How the demo works](docs/how-it-works.md): the components, how they get their identities and how they check each other.
+- [How the demo works](docs/how-it-works.md): the components, how they get their identities and how they check each other. Also has a [glossary](docs/how-it-works.md#glossary).
 - [Security](docs/security.md): what the setup protects, and which shortcuts must not be copied to production.
 - [Testing](docs/testing.md): see wrong callers being refused.
 
-## What is SPIFFE?
+## What is SPIFFE and Spire?
 
-SPIFFE (Secure Production Identity Framework For Everyone) is an open standard for giving software its own identity.
+SPIFFE (Secure Production Identity Framework For Everyone) is an open standard for giving software its own identity. SPIFFE itself is only the specification. The software that implements it in this demo is **SPIRE** (the SPIFFE Runtime Environment), the reference implementation of the standard.
 
 People prove who they are when they sign in. Programs also need to prove who they are when they talk to each other, and this is usually done with a password or a secret key stored in a file. Such secrets can be copied, are often shared, and tend to stay valid for a long time.
 
@@ -65,7 +65,7 @@ SPIFFE covers the link between the proxy and the server. The server connects to 
 
 ## How are identities provided?
 
-SPIFFE is the standard, and the demo uses SPIRE, the reference implementation of it. SPIRE splits the "identity service" above into two parts:
+SPIRE, the SPIFFE implementation used in the demo, splits the "identity service" above into two parts:
 
 - **SPIRE Server:** the identity server. It holds the registrations and runs the certificate authority that signs the identities.
 - **SPIRE Agent:** runs on each machine where programs need identities. It checks which program is asking and hands that program its identity.
@@ -95,10 +95,18 @@ The interface the program uses is called the Workload API. The program sends no 
 
 A copy of the certificate alone is useless. When two programs connect, each shows its certificate and uses its private key to prove that the certificate is its own. Each also checks that the SPIRE Server signed the other's certificate and that the SPIFFE ID in it is the one it expects.
 
-Two checks happen before a program gets an identity:
+### What makes an identity trustworthy?
 
-1. **The agent proves itself to the server.** The server accepts an agent only if it can show that it runs on a machine the server trusts.
-2. **The agent checks the program.** It asks the operating system or platform about the calling process, such as which user it runs as, and compares the answer with the registrations.
+An identity is only worth as much as the checks made before it is handed out. There are two, and a program gets its identity only if both succeed:
+
+1. **The agent proves that the host is eligible.** The agent must show the SPIRE Server that it runs on a machine the server trusts. Until it has done so, no program on that machine can get an identity.
+2. **The program proves itself through the user that owns its process.** The program presents nothing itself. The agent asks the operating system which user the calling process runs as, and the program gets an identity only if that user is registered for it. In the demo, one specific user is registered for the proxy and one for the MCP server.
+
+Together they say: *this process runs as an allowed user, on an eligible host*. The right user on an unknown host gets nothing, and neither does the wrong user on an eligible host.
+
+This also shows what the trust depends on. Every process of an allowed user can get the identity, so that user should be used for nothing else, and whoever can become that user (root, for example) can get the identity too. See [Security](docs/security.md).
+
+> **In the demo, the first check is weaker.** The agents use join tokens, which prove that the agent was given a token, not which machine it runs on. In production, use a method that proves the host itself, such as the ones listed below.
 
 ### Why have agents?
 
@@ -153,9 +161,32 @@ When the proxy connects to the MCP server, each side sends its certificate, toge
 
 If either check fails, the connection is refused and no request gets through. The SPIFFE ID only decides who may connect. It does not decide which PrivX user is used: that is fixed in the server's configuration.
 
+## Choose a setup
+
+The proxy and the MCP server can run on the same host or on different hosts. The proxy runs where your AI assistant runs. `build-dist.sh` produces a directory with everything a host needs, including a README for that host. With two hosts, start with the README in `dist/proxy/`: it says when to follow the one in `dist/mcp/`.
+
+| | Same host | Different hosts |
+| --- | --- | --- |
+| Command | `./build-dist.sh combined` | `./build-dist.sh proxy` for the proxy host, `./build-dist.sh mcp` for the server host |
+| Result | `dist/combined/` | `dist/proxy/` and `dist/mcp/` |
+| Proxy's SPIRE Agent | Started with the server's stack | Started separately, on the proxy host |
+| Proxy's join token | Handed over automatically | Copied from the server host to the proxy host |
+| Network | Everything stays on the host | The proxy host must reach ports 8081 and 8181 on the server host |
+
+Run the script in `deploy/spiffe` as yourself, not with `sudo`. It needs Go for `combined` and `proxy`, and Docker for `combined` and `mcp`. Then open `README.md` in the result, or with two hosts, the one in `dist/proxy/`.
+
+- **It can be copied.** `dist/proxy/` and `dist/mcp/` can be built on any host and copied to the one that uses them, which needs neither the repository nor Go. Both must be the same version. If the proxy host has another architecture than the host you build on, add `--arch amd64` or `--arch arm64`. `dist/combined/` is meant for the host that built it, because the server image is in that host's Docker.
+- **It has no settings or secrets.** You fill in `.env` on the host that uses it. Running `build-dist.sh` again replaces everything else, but keeps `.env`.
+
+In every setup the steps are the same: prepare the client, run the server, use the client. The client comes first because the server must know the uid of the user that runs the proxy. The MCP server itself only ever sees the SPIFFE ID.
+
+### Change the demo
+
+Edit the files in `artifacts/`, never those in `dist/`, and run `build-dist.sh` again. `./check-dist.py` checks that the Compose files and the `.env` examples agree with each other, and that the links work in the setups you have generated.
+
 ## Docker topology
 
-This is where the parts of the demo run. The AI assistant and the MCP proxy run directly on your Linux host, the rest of the demo runs in Docker containers, and PrivX is outside both.
+This is where the parts of the demo run when everything is on one host. The AI assistant and the MCP proxy run directly on your Linux host, the rest of the demo runs in Docker containers, and PrivX is outside both.
 
 ```mermaid
 flowchart TB
@@ -165,7 +196,7 @@ flowchart TB
         MCP <--> PROXY
     end
 
-    subgraph DOCKER["Docker Compose: deploy/spiffe"]
+    subgraph DOCKER["Docker Compose"]
         SPIRE["spire-server<br/>(container)"]
         INIT["spire-init<br/>(container, runs once)"]
         TOKEN_C[("Volume<br/>token-client")]
@@ -202,17 +233,4 @@ The dotted lines are where a program gets its identity from its SPIRE Agent.
 
 `spire-init` is a helper that runs once when the demo starts. It asks the SPIRE Server for one join token per agent, writes each token to its own shared volume, registers the MCP server and the proxy, and then exits. Each SPIRE Agent reads its token from its volume and can see only its own.
 
-## Glossary
-
-- **SPIFFE:** an open standard for giving software an identity, independent of hosts, IP addresses or secrets in config files.
-- **SPIRE:** the reference implementation of SPIFFE. It consists of a SPIRE Server and SPIRE Agents.
-- **SPIRE Server:** the identity authority. It runs a certificate authority, holds the registration entries and signs certificates for the agents.
-- **SPIRE Agent:** runs next to the workloads. It checks which process asks for an identity and hands out that process's certificate.
-- **Trust domain:** the boundary of one SPIRE Server's authority. Here it is `demo`, so every ID starts with `spiffe://demo/`.
-- **SPIFFE ID:** the name of a workload, written as a URI such as `spiffe://demo/mcp-proxy`.
-- **SVID:** SPIFFE Verifiable Identity Document. Here an X.509 certificate with the SPIFFE ID in it, together with its private key.
-- **Workload API:** the Unix socket on which an agent hands out SVIDs. A workload needs no credentials to ask: the agent identifies the caller itself.
-- **Attestation:** how SPIRE decides who someone is. Node attestation proves an agent's machine to the server (here with a join token). Workload attestation proves a process to its agent (here by its Unix uid).
-- **Registration entry:** a rule on the SPIRE Server that says which workloads get which SPIFFE ID, for example "uid 65532 under the server-side agent is `spiffe://demo/mcp-server`".
-- **Join token:** a one-time secret with which an agent enrolls. Simple, but not safe for production.
-- **mTLS:** mutual TLS. Both sides present a certificate, and both check the other's.
+With two hosts, the AI assistant, `privx-mcp-proxy` and `spire-agent-client` are on the proxy host and everything else is on the server host. The agent then gets its token from a file that you copy over, instead of from the `token-client` volume.
