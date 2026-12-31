@@ -163,26 +163,49 @@ If either check fails, the connection is refused and no request gets through. Th
 
 ## Choose a setup
 
-The proxy and the MCP server can run on the same host or on different hosts. The proxy runs where your AI assistant runs. `build-dist.sh` produces a directory with everything a host needs, including a README for that host. With two hosts, start with the README in `dist/proxy/`: it says when to follow the one in `dist/mcp/`.
+The proxy runs where your AI assistant runs. The MCP server can run on the same host (**combined**) or on a different one (**distributed**):
 
-| | Same host | Different hosts |
+| | Combined | Distributed |
 | --- | --- | --- |
-| Command | `./build-dist.sh combined` | `./build-dist.sh proxy` for the proxy host, `./build-dist.sh mcp` for the server host |
-| Result | `dist/combined/` | `dist/proxy/` and `dist/mcp/` |
+| Bundles | `combined` | `proxy` for the proxy host, `mcp` for the server host |
 | Proxy's SPIRE Agent | Started with the server's stack | Started separately, on the proxy host |
 | Proxy's join token | Handed over automatically | Copied from the server host to the proxy host |
 | Network | Everything stays on the host | The proxy host must reach ports 8081 and 8181 on the server host |
 
-Run the script in `deploy/spiffe` as yourself, not with `sudo`. It needs Go for `combined` and `proxy`, and Docker for `combined` and `mcp`. Then open `README.md` in the result, or with two hosts, the one in `dist/proxy/`.
+A bundle is a directory with everything its host needs, including a `README.md` with the instructions for that host.
 
-- **It can be copied.** `dist/proxy/` and `dist/mcp/` can be built on any host and copied to the one that uses them, which needs neither the repository nor Go. Both must be the same version. If the proxy host has another architecture than the host you build on, add `--arch amd64` or `--arch arm64`. `dist/combined/` is meant for the host that built it, because the server image is in that host's Docker.
-- **It has no settings or secrets.** You fill in `.env` on the host that uses it. Running `build-dist.sh` again replaces everything else, but keeps `.env`.
+### 1. Build the bundles
 
-In every setup the steps are the same: prepare the client, run the server, use the client. The client comes first because the server must know the uid of the user that runs the proxy. The MCP server itself only ever sees the SPIFFE ID.
+Run the script in `deploy/spiffe` as yourself, not with `sudo`. Each bundle ends up in `dist/<bundle>/`.
+
+**Combined**, for running the proxy and the MCP server on the same host. Build it on that host (needs Go and Docker):
+
+```sh
+./build-dist.sh combined
+```
+
+**Distributed**, for running the proxy and the MCP server on different hosts. You can build the bundles on any host (`proxy` needs Go, `mcp` needs Docker), but both must come from the same version of the repository:
+
+```sh
+./build-dist.sh proxy   # add --arch amd64 or --arch arm64 if the proxy host has another architecture
+./build-dist.sh mcp
+```
+
+### 2. Copy the bundles to their hosts
+
+**Combined:** nothing to copy. The server image is in the Docker of the host that built it, not in the bundle.
+
+**Distributed:** copy `dist/proxy/` to the proxy host and `dist/mcp/` to the server host. Neither host needs the repository or Go.
+
+### 3. Follow the README in the bundle
+
+**Combined:** follow `dist/combined/README.md`.
+
+**Distributed:** start with the `README.md` in the `proxy` bundle. It tells you when to switch to the one in the `mcp` bundle, and when to come back.
 
 ### Change the demo
 
-Edit the files in `artifacts/`, never those in `dist/`, and run `build-dist.sh` again. `./check-dist.py` checks that the Compose files and the `.env` examples agree with each other, and that the links work in the setups you have generated.
+Edit the files in `artifacts/`, never those in `dist/`, and run `build-dist.sh` again. It replaces everything in the bundle except `.env`. `./check-dist.py` checks that the Compose files and the `.env` examples agree with each other, and that the links work in the setups you have generated.
 
 ## Docker topology
 
