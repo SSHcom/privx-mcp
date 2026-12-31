@@ -17,7 +17,7 @@ Version: @VERSION@. It must be the same on both hosts.
 
 - Docker Engine running directly on Linux. Docker Desktop, rootless Docker and `userns-remap` do not work.
 - An `amd64` processor: the server image is `linux/amd64` only.
-- A PrivX instance, and the key pair and API client that the MCP server uses to connect to it.
+- A PrivX instance where you can add an external token provider and an API client, and an RSA key pair for the provider.
 - This directory, made with `./build-dist.sh mcp`. Build it on this host, or build it elsewhere and copy it here.
 
 Run the commands on this page in this directory.
@@ -30,23 +30,47 @@ A browser, `curl` or an MCP client without an SVID cannot connect to the server 
 
 ## 1. Fill in .env
 
-Copy the example with `cp .env-example .env`, then set these values:
+Copy the example with `cp .env-example .env`, then set the values below.
+
+### General
 
 | Setting | Value |
 | --- | --- |
 | `SPIFFE_CLIENT_UID` | The uid that `install-proxy.sh` printed on the proxy host. The user does not need to exist on this host. |
 | `SPIFFE_BIND_ADDRESS` | The IP address of this host that the proxy host can reach. Ports 8081 and 8181 are published on it. |
 | `SERVER_PUBLIC_URL` | The same value as on the proxy host. |
-| `SPIFFE_USERNAME` | The PrivX user the MCP server acts as. Every request the server accepts runs as this user. |
-| `PERMISSIONS_SOURCE_TYPE` | The type of the directory that user is in, such as `LOCAL`, `AD` or `MICROSOFTGRAPH`. A username is unique only within its directory. |
+| `SPIFFE_USERNAME` | The PrivX user the MCP server acts as. Every request the server accepts runs as this user. We recommend a local PrivX user created for this purpose, with only the roles it needs. |
+| `PERMISSIONS_SOURCE_TYPE` | The type of the directory that user is in. `LOCAL` is recommended: SPIFFE identifies a workload, not a person, so a local service user fits better than someone's account in a directory such as `AD` or `MICROSOFTGRAPH`. Those work too. |
 | `PRIVX_PRIVX_BASE_URL` | The address of your PrivX, such as `https://privx.example.com`. |
-| `PRIVX_RSA_KEY_FILE` | The absolute path to the private key on this host. |
-| `PRIVX_RSA_KEY_ID` | The ID of that key. |
-| `PRIVX_API_OAUTH_CLIENT_ID`, `PRIVX_API_OAUTH_CLIENT_SECRET`, `PRIVX_API_CLIENT_ID`, `PRIVX_API_CLIENT_SECRET` | The PrivX API client's credentials. |
 
-The comments in `.env-example` describe the optional settings. Empty values count as unset, so the defaults apply. `OAUTH_*`, `SERVER_TLS_CERT_FILE` and `SERVER_TLS_KEY_FILE` are not among them, see [HTTPS](#https).
+For `SPIFFE_BIND_ADDRESS`, use an address on a network you trust: Docker publishes ports past host firewalls such as `ufw`.
 
-Docker publishes ports past host firewalls such as `ufw`. Use an address on a network you trust.
+### From the external token provider
+
+In PrivX, open **Administration → Deployment → External Token Authentication** and add a provider, or use an existing one. It lets the MCP server connect to PrivX as `SPIFFE_USERNAME`, so its **Users Directory** must be the directory that user is in. Paste the public key of your key pair into it, and copy these values from it:
+
+| Setting | Field in the provider |
+| --- | --- |
+| `PRIVX_RSA_KEY_ID` | **Key ID** |
+| `PRIVX_AUDIENCE` | **Service Name in Audience Claim**, such as `privx-mcp-client` |
+| `PRIVX_TOKEN_ISSUER` | **Issuer**, such as `privx-mcp` |
+| `PRIVX_SUBJECT_FORMAT` | **Subject Type**: `plain` or `dn`, normally `plain` |
+| `PRIVX_RSA_KEY_FILE` | Not in the provider: the absolute path on this host to the private key that belongs to the provider's **Public Key** |
+
+### From the API client
+
+In PrivX, open **Administration → Deployment → Integrate with PrivX Using API Clients** and add an API client, or use an existing one. The MCP server uses it to look up users, roles and permissions, so its role needs `users-view` and `roles-view`. Copy these values from it:
+
+| Setting | Value |
+| --- | --- |
+| `PRIVX_API_OAUTH_CLIENT_ID` | The OAuth client ID |
+| `PRIVX_API_OAUTH_CLIENT_SECRET` | The OAuth client secret |
+| `PRIVX_API_CLIENT_ID` | The API client ID |
+| `PRIVX_API_CLIENT_SECRET` | The API client secret |
+
+### Optional settings
+
+The comments in `.env-example` describe the optional settings. If you leave those empty, the defaults apply. `OAUTH_*`, `SERVER_TLS_CERT_FILE` and `SERVER_TLS_KEY_FILE` are not among them, see [HTTPS](#https).
 
 ## 2. Start the stack
 

@@ -70,6 +70,7 @@ Workload SVIDs live for 5 minutes (`default_x509_svid_ttl` in `spire/server.conf
 The SPIFFE ID only decides whether a caller may connect. It does not select a user: every accepted request runs as the one PrivX user set by `SPIFFE_USERNAME`.
 
 - **Username and directory.** In PrivX, users belong to a directory (local users, Entra ID, AD and so on), and a username is unique only within its directory. As in the `oauth`, `m2m` and `m2m-jwt` modes, `PERMISSIONS_SOURCE_TYPE` names the directory, so the username and the directory together select one user. No match, or more than one, denies the request.
+- **Prefer a local user.** SPIFFE identifies a workload, not a person: nobody signs in, and every allowed caller gets the same PrivX user. Create a local PrivX user for the MCP server, give it only the roles it needs, and set `PERMISSIONS_SOURCE_TYPE=LOCAL`. A user from AD, Entra ID or an OIDC provider also works, but then automated requests run with a person's access and appear under that person's name in the audit log.
 - **Same path as `m2m`.** The PrivX token exchange uses the configured username directly, without OAuth identity mapping. The caller's SPIFFE ID is kept for logging only.
 - **Same user for tools and API calls.** Before a tool runs, the server checks that the PrivX connection and the user lookup found the same user. If the external token provider maps the username to a user in another directory, the request is denied. The configured user must therefore be in the directory that the token provider's Users Directory points to.
 

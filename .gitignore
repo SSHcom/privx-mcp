@@ -43,12 +43,13 @@ privx-mcp-*
 .roo/
 
 # Other
-research_do_not_search/
+__pycache__
 /.tls
 
 # Transient AWS Load Balancer Controller IAM policy (downloaded via curl in the
 # EKS deploy guide; regenerated per controller version, not vendored).
 alb-iam-policy.json
+
 # Security-scan run output (script is tracked; runs are not)
 security-scan-*/
 security-scan-*.json

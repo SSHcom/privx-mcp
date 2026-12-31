@@ -30,7 +30,7 @@ Copy the example with `cp .env-example .env`, then set these values:
 | `SPIRE_SERVER_ADDRESS` | The address of the server host, such as `192.0.2.10`. It is used inside a container, so a name that is only in this host's `/etc/hosts` does not work. |
 | `SERVER_PUBLIC_URL` | The URL of the MCP server, such as `https://192.0.2.10:8181`. |
 
-If you change `SERVER_PUBLIC_URL` or `SPIFFE_CLIENT_SOCKET_DIR` later, run `sudo ./install-proxy.sh` again, because they are also in the proxy's config.
+`install-proxy.sh` in the next step writes `SERVER_PUBLIC_URL` and `SPIFFE_CLIENT_SOCKET_DIR` to the proxy's config, using the values in `.env`. Only `SPIFFE_CLIENT_SOCKET_DIR` has a default. If you change either of them later, run the script again, with the same user name if you gave one.
 
 ### 1.2. Install the proxy
 
